@@ -3,7 +3,7 @@
 // 소리 파일: public/sfx/<이름>.ogg — 이걸 못 푸는 브라우저면 같은 이름의 .mp3. 출처·라이선스는 public/credits.html
 // 브라우저는 사용자가 화면을 한 번 누르기 전에는 소리를 못 낸다 → 첫 터치에서 오디오를 연다(unlock).
 const NAMES = ['hit1', 'hit2', 'hit3', 'crit', 'kill', 'hurt', 'pickup',
-  'sk_slash', 'sk_blunt', 'sk_rock', 'sk_thunder', 'sk_wind', 'sk_fire', 'sk_roar', 'sk_storm',
+  'sk_slash', 'sk_blunt', 'sk_rock', 'sk_thunder', 'sk_wind', 'sk_fire', 'sk_roar',
   'upgrade', 'levelup', 'evolve', 'gacha', 'reveal', 'reveal_high', 'reward', 'chest',
   'boss_warn', 'boss_win', 'defeat', 'tap', 'error']
 // 같은 소리를 다시 낼 때까지 최소 간격(초). 연타·연속 처치·전리품이 한꺼번에 쏟아질 때 소리가 뭉개지지 않게

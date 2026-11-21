@@ -697,9 +697,9 @@ const OFFLINE_RATE = 0.5            // 온라인 대비 효율 (50%)
 // 오프라인 처치 수 = 부재 시간 × 50% × '최근 온라인 처치 속도'(일반 웨이브를 깬 속도의 이동평균, 세이브에 저장).
 // 예전엔 기본공격 DPS로만 계산해서, 스킬이 피해 대부분을 내는 후반엔 오프라인 보상이 0에 가까웠다(2026-10-21)
 
-// 스킬별 효과음(2026-11-21, 스킬 그림 기준): 번개·베기·둔기·바위·포효·회오리·불·사이오닉 스톰. 첫 타격 때 한 번
+// 스킬별 효과음(2026-11-21, 스킬 그림 기준): 번개·베기·둔기·바위·포효·회오리·불. 첫 타격 때 한 번. 번개는 천둥 녹음을 1.6배 높인 소리(사이오닉 스톰 포함)
 const SK_SFX = { 1: 'sk_thunder', 2: 'sk_thunder', 7: 'sk_slash', 8: 'sk_blunt', 13: 'sk_blunt', 15: 'sk_blunt', 16: 'sk_rock', 17: 'sk_roar', 18: 'sk_rock',
-  20: 'sk_wind', 22: 'sk_wind', 23: 'sk_blunt', 24: 'sk_blunt', 25: 'sk_thunder', 26: 'sk_wind', 27: 'sk_fire', 28: 'sk_fire', 29: 'sk_storm', 31: 'sk_wind',
+  20: 'sk_wind', 22: 'sk_wind', 23: 'sk_blunt', 24: 'sk_blunt', 25: 'sk_thunder', 26: 'sk_wind', 27: 'sk_fire', 28: 'sk_fire', 29: 'sk_thunder', 31: 'sk_wind',
   32: 'sk_slash', 33: 'sk_rock', 34: 'sk_fire', 35: 'sk_wind', 36: 'sk_fire', 37: 'sk_slash', 38: 'sk_slash', 39: 'sk_slash', 40: 'sk_slash', 41: 'sk_slash',
   42: 'sk_slash', 43: 'sk_slash', 44: 'sk_thunder', 45: 'sk_slash', 46: 'sk_slash', 47: 'sk_wind', 48: 'sk_wind' }
 const SKILLS = SKILL_SHEET.map(c => {
