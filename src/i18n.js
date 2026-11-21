@@ -150,6 +150,7 @@ const EN = {
   '로그인 확인 중…': 'Checking sign-in…', 'Google 계정으로 시작': 'Sign in with Google', '저장 기록 불러오는 중…': 'Loading your save…',
   '게임 로드중… {0}%': 'Loading… {0}%',
   // 메뉴
+  '효과음 끄기': 'Turn Sound Off', '효과음 켜기': 'Turn Sound On', '효과음 출처': 'Sound Credits',   // 효과음(2026-11-21)
   '로그아웃': 'Sign Out', '구글 로그인 · 저장 연동': 'Sign in with Google · Cloud Save',
   // 웨이브 이동
   '웨이브 이동': 'Go to Wave', '(최고 {0})': '(Best {0})', '이동': 'Go', '최고로': 'Best',

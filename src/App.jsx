@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { initializeApp } from 'firebase/app'
 import { LANG, EN_ON, T, TF, L, enUnit } from './i18n.js'
 import { CrashScreen } from './Crash.jsx'
+import { sfx, sfxIsOn, setSfxOn } from './sfx.js'
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup } from 'firebase/auth'
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, getCountFromServer, runTransaction, onSnapshot, serverTimestamp } from 'firebase/firestore'
 
@@ -206,7 +207,7 @@ function LootPiece({ p, done }) {
       const el = r.current
       if (el) { el.style.transform = `translate(${p.tx - p.x}px, ${p.ty - p.y}px) scale(0.2)`; el.style.opacity = '0' }
     }))
-    const t = setTimeout(done, 620)
+    const t = setTimeout(() => { sfx('pickup'); done() }, 620)
     return () => clearTimeout(t)
   }, [])
   return <img ref={r} src={LOOT_IMG[p.k]} alt="" style={{ position: 'fixed', left: p.x - 5, top: p.y - 5, width: 10, height: 10, objectFit: 'contain', imageRendering: 'pixelated', transition: 'transform 0.55s cubic-bezier(0.55,-0.05,0.85,0.4), opacity 0.55s', zIndex: 55, pointerEvents: 'none' }} />
@@ -696,6 +697,11 @@ const OFFLINE_RATE = 0.5            // 온라인 대비 효율 (50%)
 // 오프라인 처치 수 = 부재 시간 × 50% × '최근 온라인 처치 속도'(일반 웨이브를 깬 속도의 이동평균, 세이브에 저장).
 // 예전엔 기본공격 DPS로만 계산해서, 스킬이 피해 대부분을 내는 후반엔 오프라인 보상이 0에 가까웠다(2026-10-21)
 
+// 스킬별 효과음(2026-11-21, 스킬 그림 기준): 번개·베기·둔기·바위·포효·회오리·불·사이오닉 스톰. 첫 타격 때 한 번
+const SK_SFX = { 1: 'sk_thunder', 2: 'sk_thunder', 7: 'sk_slash', 8: 'sk_blunt', 13: 'sk_blunt', 15: 'sk_blunt', 16: 'sk_rock', 17: 'sk_roar', 18: 'sk_rock',
+  20: 'sk_wind', 22: 'sk_wind', 23: 'sk_blunt', 24: 'sk_blunt', 25: 'sk_thunder', 26: 'sk_wind', 27: 'sk_fire', 28: 'sk_fire', 29: 'sk_storm', 31: 'sk_wind',
+  32: 'sk_slash', 33: 'sk_rock', 34: 'sk_fire', 35: 'sk_wind', 36: 'sk_fire', 37: 'sk_slash', 38: 'sk_slash', 39: 'sk_slash', 40: 'sk_slash', 41: 'sk_slash',
+  42: 'sk_slash', 43: 'sk_slash', 44: 'sk_thunder', 45: 'sk_slash', 46: 'sk_slash', 47: 'sk_wind', 48: 'sk_wind' }
 const SKILLS = SKILL_SHEET.map(c => {
   const len = c.charSeq ? c.charSeq.length : c.n
   const ft = SKILL_FRAME_T[c.id] || Array(len).fill(0.15)
@@ -1318,7 +1324,7 @@ export default function App() {
     if (!cardRes) { setCShown(0); return }
     setCShown(0)
     const n = new Set(cardRes.ids).size
-    const timers = Array.from({ length: n }, (_, i) => setTimeout(() => setCShown(i + 1), (i + 1) * 90))
+    const timers = Array.from({ length: n }, (_, i) => setTimeout(() => { sfx('reveal'); setCShown(i + 1) }, (i + 1) * 90))
     return () => timers.forEach(clearTimeout)
   }, [cardRes])
   // 한 장씩 공개하다가 전설·신화가 나오면 번쩍임(2초) 동안 멈췄다가 다음 장으로 넘어간다
@@ -1330,12 +1336,13 @@ export default function App() {
     gacha.items.forEach((it, i) => {
       const hi = gradeNameOf(it.i) === '전설' || gradeNameOf(it.i) === '신화'
       t += 90
-      timers.push(setTimeout(() => setGShown(i + 1), t))
+      timers.push(setTimeout(() => { sfx(hi ? 'reveal_high' : 'reveal'); setGShown(i + 1) }, t))
       if (hi) t += 2350                                  // 등장(0.35초) + 번쩍임(2초)
     })
     return () => timers.forEach(clearTimeout)
   }, [gacha])
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sfxOnS, setSfxOnS] = useState(sfxIsOn)   // 효과음 켜짐(이 기기에 저장)
   const [splash, setSplash] = useState(true)
   // 스플래시에서 프리로드가 끝날 때까지 잡아둔다. 12초 안전장치 — 어떤 이유로든 끝나지 않아도 시작은 되게
   const [preP, setPreP] = useState(0)
@@ -1657,7 +1664,7 @@ export default function App() {
   useEffect(() => {
     let cl = hlv, ce = hexp, gained = 0
     while (ce >= heroExpReq(cl)) { ce -= heroExpReq(cl); cl++; gained++ }
-    if (gained > 0) { setHlv(cl); setHexp(ce); setSp(s => s + gained * 3); qEv('levelup', gained) }
+    if (gained > 0) { setHlv(cl); setHexp(ce); setSp(s => s + gained * 3); qEv('levelup', gained); sfx('levelup') }
   }, [hexp])
 
   // 획득 팝업 자동 소멸 (1.2초)
@@ -1742,6 +1749,7 @@ export default function App() {
       w.enemies = []; w.stones = []; w.rocks = []; w.waves = []
       w.adv = null; w.bossBattle = false; w.clearedFlag = false; w.bossPending = false
       w.ev = { ...cfg, bossOut: false, done: false, win: false, warnT: EV_WARN }
+      sfx('boss_warn')
       w.evTime = EV_TIME
       w.spawnLeft = 0; w.total = 1; w.killed = 0; w.spawnTimer = 200; w.spawnIdx = 0
       w.shake = 6
@@ -1768,6 +1776,7 @@ export default function App() {
       w.anchorX = null                 // 보스전은 히어로가 화면 34% 지점으로 이동 → 기준 다시 잡기
       w.enemies = []; w.stones = []; w.rocks = []; w.waves = []
       w.bossBattle = true
+      sfx('boss_warn')
       w.bossTimer = BOSS_TIME
       w.spawnLeft = 1
       w.total = 1
@@ -1884,7 +1893,7 @@ export default function App() {
       if (p.battlestart) m *= 1 + p.battlestart * (w.bsN || 0)
       return m
     }
-    function dealDamage(t, st) {
+    function dealDamage(t, st, snd) {   // snd: 히어로 기본공격이면 타격음
       // 명중 판정: 적 회피율 − 내 명중 보너스
       const missChance = Math.max(0, t.eva - st.acc)
       if (Math.random() < missChance) {
@@ -1892,6 +1901,7 @@ export default function App() {
         return
       }
       const crit = Math.random() < st.critRate
+      if (snd) sfx(crit ? 'crit' : 'hit')
       const dmg = st.atk * (crit ? st.critMult : 1) * pasMult(t) * (1 + ((st.pas || {}).beast || 0))   // 야수의 본능: 기본공격 피해
       t.hp -= dmg
       t.flash = 1
@@ -1907,6 +1917,7 @@ export default function App() {
     }
     function killEnemy(t, st) {
       t.dead = true
+      sfx('kill')
       if ((st.pas || {}).battlerush && (w.rushK = (w.rushK || 0) + 1) >= PAS_RUSH_KILLS) { w.rushK = 0; w.rushN = Math.min(PAS_STACK_MAX, (w.rushN || 0) + 1) }   // 전투의 열기: 5마리마다 1번
       t.dieT = 0.5
       w.killed++
@@ -2116,6 +2127,7 @@ export default function App() {
                 if (Math.random() < hitChance) {
                   const _din = e.dmg * (1 - (st.dmgRed || 0))                // 거인: 받는 피해 감소
                   hero.hp -= _din
+                  sfx('hurt')
                   addDmg(w.heroX, w.groundY - 130, _din, false, false, false, true)   // 받은 피해 표시
                   hero.flash = 0.28
                   w.shake = e.boss ? 9 : 4
@@ -2172,7 +2184,7 @@ export default function App() {
               // 먼저 준비된 순. 같은 순간에 준비됐으면 번호가 큰(센) 스킬부터 (2026-10-21, 예전엔 칸 순서라 뒤 칸이 굶었음)
               if (ready < 0 || w.skillRdy[si] < w.skillRdy[ready] || (w.skillRdy[si] === w.skillRdy[ready] && (SKILLS[si].rank || 0) > (SKILLS[ready].rank || 0))) ready = si
             }
-            if (ready >= 0) { w.skill = ready; w.skillT = 0; w.skillDid = false; w.skillFx = false; w.skillNext = 0; w.skillCd[ready] = skEff(SKILLS[ready]).cd * skEnhCdMult(st.skEnh, SKILLS[ready].id) }   // 강화하면 쿨타임 감소
+            if (ready >= 0) { w.skill = ready; w.skillSnd = false; w.skillT = 0; w.skillDid = false; w.skillFx = false; w.skillNext = 0; w.skillCd[ready] = skEff(SKILLS[ready]).cd * skEnhCdMult(st.skEnh, SKILLS[ready].id) }   // 강화하면 쿨타임 감소
           }
         } else {
           const sk = SKILLS[w.skill]
@@ -2218,10 +2230,10 @@ export default function App() {
               // 이펙트는 위 startP 시점에 이미 생성됨(시전당 1개). 데미지도 그 이펙트가 처리(연타 포함)
             } else if (__ef.aoe) {
               const rng = __ef.rangePx || Infinity   // 히어로 기준 px 이내만, 0/null이면 화면 전체(메테오)
-              for (const t of w.enemies) if (!t.dead && t.x - (t.fxOff || 0) - w.heroX < rng) { applySkillDmg(t, dmg, noStop, _dot); if (sk.stun) t.stun = sk.stun }
+              for (const t of w.enemies) if (!t.dead && t.x - (t.fxOff || 0) - w.heroX < rng) { applySkillDmg(t, dmg, noStop, _dot); if (sk.stun) t.stun = sk.stun; if (!w.skillSnd) { w.skillSnd = true; sfx(SK_SFX[sk.id]) } }
             } else {
               const targets = w.enemies.filter(e => !e.dead).sort((a, b) => a.x - b.x).slice(0, sk.maxTargets || 1)
-              for (const t of targets) applySkillDmg(t, dmg, noStop, _dot)
+              for (const t of targets) { applySkillDmg(t, dmg, noStop, _dot); if (!w.skillSnd) { w.skillSnd = true; sfx(SK_SFX[sk.id]) } }
             }
             if (!noStop) w.shake = 8
           }
@@ -2274,6 +2286,7 @@ export default function App() {
             if (!e.dead && !prj.hitSet.has(e) && Math.abs(e.x - prj.x) < 45) {
               prj.hitSet.add(e)
               applySkillDmg(e, prj.dmg, prj.stopped)   // 히트스톱은 첫 타에만 — 나머지는 매끄럽게 관통
+              if (!prj.stopped) sfx(SK_SFX[prj.id])
               prj.stopped = true
               if (prj.impact) w.strikes.push({ id: prj.id, frames: [prj.impact], x: e.x, t: 0, dur: 0.35, dmg: 0, hitDone: true, h: prj.h })
             }
@@ -2289,8 +2302,10 @@ export default function App() {
           const _hit = noStop => {
             if (!(stk.dmg > 0)) return
             const _dot = stk.dot
-            if (stk.aoe) { for (const e of w.enemies) if (!e.dead && e.x - (e.fxOff || 0) - stk.hx < stk.rng) { applySkillDmg(e, stk.dmg, noStop, _dot); if (stk.stun) e.stun = stk.stun } }
-            else { const e = w.enemies.find(e2 => !e2.dead && Math.abs(e2.x - (e2.fxOff || 0) - stk.x) < 70); if (e) applySkillDmg(e, stk.dmg, noStop, _dot) }
+            let _hitAny = false
+            if (stk.aoe) { for (const e of w.enemies) if (!e.dead && e.x - (e.fxOff || 0) - stk.hx < stk.rng) { applySkillDmg(e, stk.dmg, noStop, _dot); _hitAny = true; if (stk.stun) e.stun = stk.stun } }
+            else { const e = w.enemies.find(e2 => !e2.dead && Math.abs(e2.x - (e2.fxOff || 0) - stk.x) < 70); if (e) { applySkillDmg(e, stk.dmg, noStop, _dot); _hitAny = true } }
+            if (_hitAny && !stk.snd) { stk.snd = true; sfx(SK_SFX[stk.id]) }
           }
           if (stk.tick > 0) {
             // 연타: 이펙트 시작(0초)부터 끝날 때까지 tick 간격으로. hitP는 무시된다.
@@ -2354,7 +2369,7 @@ export default function App() {
             if (!hero.did && hero.t >= PUNCH.hitAt) {
               hero.did = true
               const t = w._nearest(40)
-              if (t) dealDamage(t, st)
+              if (t) dealDamage(t, st, true)
             }
             if (hero.t >= PUNCH.total) { hero.state = 'move'; hero.t = 0 }
           } else if (MELEE_MODES.includes(st.mode)) {
@@ -2367,7 +2382,7 @@ export default function App() {
             } else {
               if (!hero.did && prog >= heroHitProg(st.mode, motRef.current)) {
                 hero.did = true
-                if (inRange) dealDamage(inRange, st)
+                if (inRange) dealDamage(inRange, st, true)
               }
               if (hero.t >= mc.total) { hero.state = 'move'; hero.t = 0 }
             }
@@ -2403,7 +2418,7 @@ export default function App() {
           p.x = p.sx + (t.x - p.sx) * k
           p.y = p.sy + (ty - p.sy) * k - p.arc * Math.sin(Math.PI * k)
           p.rot += dt * 10
-          if (k >= 1) { p.dead = true; dealDamage(t, st) }
+          if (k >= 1) { p.dead = true; dealDamage(t, st, true) }
         }
 
         for (const e of w.enemies) if (e.dead && e.dieT > 0) e.dieT -= dt
@@ -2512,6 +2527,7 @@ export default function App() {
             w.enemies = []; w.stones = []; w.rocks = []
             w.bossBattle = false
             setClearMsg(w.bossGiveUp ? T('보스전 나가기') : T('시간 초과 — 보스 실패'))
+            if (!w.bossGiveUp) sfx('defeat')
             setBossReady(true)                                  // 보스 도전 버튼 다시 활성 — 재도전 가능
             w.needStart = true                                  // 같은 웨이브의 일반 웨이브로 복귀
             w.bossGiveUp = false
@@ -2537,6 +2553,7 @@ export default function App() {
             setEvStage(v => ({ ...v, [c.no]: Math.max(v[c.no] || 0, c.stage || 1) }))
             if (c.isNew !== false) { setGem(g => g + EV_REWARD.dia); setPearl(v => v + EV_REWARD.pearl) }   // 이미 깬 단계는 보상 없음
             setClearMsg(TF('{0} {1}단계 격파!', c.name, c.stage || 1))
+            sfx('boss_win')
             // 격파하면 방금 잡은 보스의 도전창으로 돌아간다 — 진행바가 한 칸 더 찬 상태로 보인다
             const di = EV_DUNGEONS.findIndex(d => d.key === c.key)
             if (di >= 0) {
@@ -2544,7 +2561,7 @@ export default function App() {
               setEvOpen(true)
               setEvPick({ di, no: c.no, name: c.name, dname: c.dname || EV_DUNGEONS[di].name })
             }
-          } else setClearMsg(c.quit ? T('던전 포기') : (hero.hp <= 0 ? T('던전 실패 — 쓰러짐') : T('던전 실패 — 시간 초과')))
+          } else { setClearMsg(c.quit ? T('던전 포기') : (hero.hp <= 0 ? T('던전 실패 — 쓰러짐') : T('던전 실패 — 시간 초과'))); if (!c.quit) sfx('defeat') }
           if (c.quit) setEvOpen(true)                          // 포기하면 던전 목록창을 다시 열어둔다(도전 확인창 아님)
           w.needStart = true                                   // 웨이브로 복귀
           hero.hp = st.maxHp
@@ -2555,7 +2572,7 @@ export default function App() {
           w.advTime -= dt
           const a = w.adv
           if (!a.bossOut && w.killed >= ADV_MOBS && w.enemies.length === 0) {
-            if (a.warnT == null) { a.warnT = ADV_WARN; w.shake = 6 }
+            if (a.warnT == null) { a.warnT = ADV_WARN; w.shake = 6; sfx('boss_warn') }
             a.warnT -= dt
             if (a.warnT <= 0) { a.bossOut = true; a.warnT = 0; pushAdvEnemy(true); w.shake = 10 }
           }
@@ -2575,8 +2592,10 @@ export default function App() {
             setGem(g => g + rw.dia)
             setMats(m => { const n = [...m]; n[4] = (n[4] || 0) + rw.mat; return n })
             setClearMsg(TF('{0} {1}단계 클리어!', a.name, a.stage))
+            sfx('boss_win')
           } else {
             setClearMsg(a.quit ? T('모험 포기') : (hero.hp <= 0 ? T('모험 실패 — 쓰러짐') : T('모험 실패 — 시간 초과')))
+            if (!a.quit) sfx('defeat')
           }
           setNav('모험')                                              // 포기·실패·클리어 모두 모험 탭으로
           setAdvSel(CONTINENTS.find(c => c.key === a.key) || null)   // 진입창 복귀
@@ -2584,13 +2603,14 @@ export default function App() {
           hero.hp = st.maxHp
         }
 
-        if (hero.hp <= 0 && !w.adv && !w.ev) setPhase('gameover')
+        if (hero.hp <= 0 && !w.adv && !w.ev) { if (!w.goSnd) { w.goSnd = true; sfx('defeat') } setPhase('gameover') }
         else if (!w.adv && !w.ev && w.spawnLeft === 0 && w.enemies.length === 0 && !w.clearedFlag) {
           w.clearedFlag = true
           if (w.bossBattle) {
             // 보스 처치: 보상 크게 + 다음 웨이브 블록으로 진행
             setMeat(m => m + 100 + w.waveNum * 20)
             setClearMsg(T('보스 격파!'))
+            sfx('boss_win')
             w.bossBattle = false
             w.bossPrompted = false
             setBossReady(false)
@@ -3088,6 +3108,7 @@ export default function App() {
     const item = QUEST_LIST[tab][i]
     const p = qProg(tab, i)
     if (!p.canClaim) return
+    sfx('reward')
     if (item.ric.includes('gem')) setGem(g => g + item.rv)
     else if (item.ric.includes('ruby')) setRuby(r => r + item.rv)
     else if (item.ric.includes('pearl')) setPearl(v => v + item.rv)
@@ -3100,8 +3121,9 @@ export default function App() {
   }
   function buyStat(k) {
     const c = buyCost(k, lvLive.current[k])
-    if (meatLive.current < c) return
+    if (meatLive.current < c) { holdErrSfx(); return }
     setMeat(m => m - c)
+    sfx('upgrade')
     setLv(v => ({ ...v, [k]: v[k] + 1 }))
     if (k === 'atk') qEv('enh_atk')
     else if (k === 'hp') qEv('enh_hp')
@@ -3110,8 +3132,9 @@ export default function App() {
   // 소환: n회 뽑기 → 인벤토리 반영 + 결과 오버레이
   function pullGacha(cat, n) {
     const cost = GACHA_COST[n]
-    if (gem < cost) return
+    if (gem < cost) { sfx('error'); return }
     setGem(g => g - cost)
+    sfx('gacha')
     const lv = gachaLv[cat] || 1
     const items = Array.from({ length: n }, () => ({ i: rollItem(lv) }))
     // 누적 → 레벨업 (구간 초과분은 다음 레벨로 이월). 오른 레벨마다 장비 1개 확정 지급
@@ -3160,8 +3183,9 @@ export default function App() {
     const pool = learnedSkills()
     if (!pool.length) return
     const cost = CARD_COST[n]
-    if (gem < cost) return
+    if (gem < cost) { sfx('error'); return }
     setGem(g => g - cost)
+    sfx('gacha')
     const got = Array.from({ length: n }, () => pool[Math.floor(Math.random() * pool.length)].id)
     setSkCard(c => { const nv = { ...c }; for (const id of got) nv[id] = (nv[id] || 0) + 1; return nv })
     setCardRes({ ids: got, roll: Date.now() })
@@ -3169,9 +3193,9 @@ export default function App() {
   // 스킬 강화: 카드 2장 + 강화 진주
   function enhanceSkill(id) {
     if ((skEnh[id] || 0) >= SK_ENH_MAX) return            // 상한 10단계(+100%)
-    if ((skCard[id] || 0) < CARD_ENH_CARDS) return
-    if (pearl < CARD_ENH_PEARL) return
+    if ((skCard[id] || 0) < CARD_ENH_CARDS || pearl < CARD_ENH_PEARL) { sfx('error'); return }
     setSkCard(c => ({ ...c, [id]: (c[id] || 0) - CARD_ENH_CARDS }))
+    sfx('upgrade')
     setPearl(v => v - CARD_ENH_PEARL)
     setSkEnh(v => ({ ...v, [id]: (v[id] || 0) + 1 }))
   }
@@ -3202,9 +3226,12 @@ export default function App() {
   }
   // 길게 누르면 연속 실행 (400ms 후 80ms 간격)
   const holdRef = useRef(null)
+  const holdErr = useRef(false)   // 꾹 누르는 동안 재화가 떨어지면 '부족' 소리는 한 번만(계속 누르고 있어도 반복하지 않게)
+  const holdErrSfx = () => { if (!holdErr.current) { holdErr.current = true; sfx('error') } }
   // 꾹 누르면 반복 + 점점 빨라짐(140ms → 25ms). 손 떼면 멈춤
   function holdRepeat(fn) {
     holdEnd()
+    holdErr.current = false
     fn()
     let delay = 140
     const tick = () => {
@@ -3546,21 +3573,23 @@ export default function App() {
   }
   // 스킬(SP) — 스킬포인트 1점으로 1레벨
   function upSkill(k) {
-    if (spLive.current <= 0) return
+    if (spLive.current <= 0) { holdErrSfx(); return }
     setSp(s => s - 1)
+    sfx('upgrade')
     if ((skill[k] || 0) === 0) qEv('skill_get')   // 스킬 획득 (0→1)
     qEv('skill_enh')
     setSkill(s => ({ ...s, [k]: s[k] + 1 }))
   }
   function evolve() {
     if (evo >= EVOS.length - 1) return
-    if (hlv < (EVOS[evo + 1].lv || 0)) return    // 히어로 레벨만 본다(고기 소모 없음). 스킬은 레벨 따라 자동 해금
+    if (hlv < (EVOS[evo + 1].lv || 0)) { sfx('error'); return }    // 히어로 레벨만 본다(고기 소모 없음). 스킬은 레벨 따라 자동 해금
     setEvo(v => v + 1)
+    sfx('evolve')
     qEv('evolve')
   }
   function retry() {
     const w = world.current
-    w.bossBattle = false; w.startBossFlag = false; w.enemies = []
+    w.bossBattle = false; w.startBossFlag = false; w.enemies = []; w.goSnd = false
     setBossReady(wave % 10 === 0)   // 보스 웨이브면 바로 재도전 가능(웨이브 다시 안 잡아도 됨)
     w.needStart = true; setPhase('fighting')
   }
@@ -3668,6 +3697,8 @@ export default function App() {
           <div data-edit="menu" style={st.menuPanel} onClick={e => e.stopPropagation()}>
             {DEV && <button style={st.menuItem} onClick={() => { setMenuOpen(false); setTutStep(0) }}>튜토리얼 보기(개발자)</button>}
             {EDITOR && <button style={st.menuItem} onClick={() => { setMotEdit(v => !v); setMenuOpen(false) }}>모션 편집 {motEdit ? '끄기' : '켜기'}</button>}
+            <button style={st.menuItem} onClick={() => { const v = !sfxOnS; setSfxOn(v); setSfxOnS(v) }}>{sfxOnS ? T('효과음 끄기') : T('효과음 켜기')}</button>
+            <button style={st.menuItem} onClick={() => window.open('/credits.html', '_blank')}>{T('효과음 출처')}</button>
             <div style={{ borderTop: '1px solid #3a2a14', margin: '4px 0' }} />
             {FB_ON && (fbUser ? (
               <>
@@ -4703,7 +4734,7 @@ export default function App() {
               )
             })()}
             <div style={st.offBtns}>
-              <button data-edit="offclaim" style={st.offBtnClaim} onClick={() => { if (uiEdit) return; if (offReward) { setMeat(m => m + offReward.meat); setHexp(x => x + offReward.exp); if (offReward.gem) setGem(g => g + offReward.gem); if (offReward.mats) setMats(m => { const n = [...m]; offReward.mats.forEach((v, k) => { n[k] = (n[k] || 0) + v }); return n }) } setOffReward(null); setOffOpen(false) }}>
+              <button data-edit="offclaim" style={st.offBtnClaim} onClick={() => { if (uiEdit) return; if (offReward) { sfx('chest'); setMeat(m => m + offReward.meat); setHexp(x => x + offReward.exp); if (offReward.gem) setGem(g => g + offReward.gem); if (offReward.mats) setMats(m => { const n = [...m]; offReward.mats.forEach((v, k) => { n[k] = (n[k] || 0) + v }); return n }) } setOffReward(null); setOffOpen(false) }}>
                 <span style={st.offBtnClaimText}>{T('받기')}</span>
               </button>
               <button data-edit="offbtn" style={st.offBtnAd} onClick={() => { if (!uiEdit) { /* TODO: 광고 시청 → 오프라인 보상 +50% */ } }}>
