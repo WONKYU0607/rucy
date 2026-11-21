@@ -19,6 +19,16 @@ const KEY = 'paleoSfx'                  // '0' = 끔
 
 let on = (() => { try { return localStorage.getItem(KEY) !== '0' } catch { return true } })()
 let ctx = null, master = null, voices = 0, hitN = 0, uiN = 0
+
+// ── 배경음 (2026-11-22) ──
+// 기본 웨이브·모험·이벤트 던전 3곡(public/bgm/<이름>.ogg, 예비 .mp3). 곡마다 끝에서 처음으로 끊김 없이 이어지게 만든 파일을 Web Audio 로 반복한다.
+// <audio> 대신 Web Audio 인 이유: 반복 이음새에 틈이 안 생기고, 안드로이드 알림창에 재생 컨트롤이 뜨지 않는다.
+// 효과음과 같은 출력 단(겹침 눌러주기)을 지나고, 크기는 BGM_VOL 로 효과음보다 낮게. 곡이 바뀌면 BGM_FADE 초 동안 겹쳐 넘긴다.
+const BGM_VOL = 0.45, BGM_FADE = 0.8, BGM_KEY = 'paleoBgm'   // BGM_KEY '0' = 끔
+let bgmOn = (() => { try { return localStorage.getItem(BGM_KEY) !== '0' } catch { return true } })()
+let bgmBus = null, bgmWant = null, bgmCur = null, bgmTok = 0
+const bgmRaw = {}                       // 곡 → Promise<ArrayBuffer|null> (받은 원본 — 풀 때는 복사본을 씀: 풀면 원본이 비워지므로)
+const bgmBuf = {}                       // 곡 → AudioBuffer (풀린 곡은 1분에 약 20MB라 지금 곡만 남긴다)
 const raw = {}                          // 이름 → Promise<ArrayBuffer|null> (받기만, 푸는 건 오디오를 연 뒤)
 const buf = {}                          // 이름 → AudioBuffer
 const last = {}                         // 이름 → 마지막으로 낸 시각(ctx 시간)
@@ -51,10 +61,55 @@ function unlock() {
         sh.curve = cv; sh.oversample = '4x'
         master.connect(pre); pre.connect(sh); sh.connect(ctx.destination)
       } catch { master.connect(ctx.destination) }
-      fetchAll(); decodeAll()
+      bgmBus = ctx.createGain(); bgmBus.gain.value = BGM_VOL; bgmBus.connect(master)
+      fetchAll(); decodeAll(); bgmSync()
     }
-    if (ctx.state !== 'running' && on && !document.hidden) ctx.resume().catch(() => {})
+    if (ctx.state !== 'running' && (on || bgmOn) && !document.hidden) ctx.resume().catch(() => {})
   } catch {}
+}
+
+const bgmGet = (nm, ext = 'ogg') => fetch(`/bgm/${nm}.${ext}`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+async function bgmDecode(nm) {
+  if (bgmBuf[nm]) return bgmBuf[nm]
+  if (!bgmRaw[nm]) bgmRaw[nm] = bgmGet(nm)
+  const ab = await bgmRaw[nm]
+  let b = ab ? await decode(ctx, ab.slice(0)) : null
+  if (!b) { const m = await bgmGet(nm, 'mp3'); b = m ? await decode(ctx, m) : null }   // ogg 를 못 푸는 브라우저
+  if (b) bgmBuf[nm] = b
+  return b
+}
+function bgmFadeOut(c) {
+  try { const t = ctx.currentTime; c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + BGM_FADE); c.s.stop(t + BGM_FADE + 0.05) } catch {}
+}
+async function bgmSync() {   // 지금 틀어야 할 곡(bgmWant, 꺼져 있으면 없음)에 맞춘다. 마지막으로 부른 것만 살아남는다(tok)
+  if (!ctx || !bgmBus) return
+  const want = bgmOn ? bgmWant : null, tok = ++bgmTok
+  if (bgmCur && bgmCur.name === want) return
+  if (bgmCur) { bgmFadeOut(bgmCur); bgmCur = null }
+  if (!want) return
+  const b = await bgmDecode(want)
+  if (tok !== bgmTok || !b) return     // 푸는 사이 다른 곡으로 바뀌었거나 껐음
+  try {
+    const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime
+    s.buffer = b; s.loop = true; s.connect(g); g.connect(bgmBus)
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + BGM_FADE); s.start()
+    bgmCur = { name: want, s, g }
+  } catch {}
+  setTimeout(() => { for (const k of Object.keys(bgmBuf)) if (!bgmCur || k !== bgmCur.name) delete bgmBuf[k] }, (BGM_FADE + 0.3) * 1000)
+}
+// 배경음 고르기: 'wave' | 'adv' | 'ev' | null. 매 프레임 불러도 된다(같으면 바로 끝남)
+export function bgm(name) {
+  if (name === bgmWant) return
+  bgmWant = name
+  if (name && !bgmRaw[name]) bgmRaw[name] = bgmGet(name)
+  bgmSync()
+}
+export function bgmIsOn() { return bgmOn }
+export function setBgmOn(v) {
+  bgmOn = !!v
+  try { localStorage.setItem(BGM_KEY, bgmOn ? '1' : '0') } catch {}
+  if (bgmOn) unlock()
+  bgmSync()
 }
 
 export function sfxIsOn() { return on }
@@ -98,7 +153,7 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return
     if (document.hidden) ctx.suspend().catch(() => {})
-    else if (on) ctx.resume().catch(() => {})
+    else if (on || bgmOn) ctx.resume().catch(() => {})
   })
   // 버튼 기본 소리(tap): 그 버튼이 따로 소리(강화·소환·재화 부족 …)를 냈으면 내지 않는다.
   // 기준은 '누른 순간(pointerdown)'의 소리 수 — 누르는 순간 실행되는 버튼(능력치 강화 꾹 누르기)도, 손을 뗄 때(click) 실행되는 버튼도

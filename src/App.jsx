@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { initializeApp } from 'firebase/app'
 import { LANG, EN_ON, T, TF, L, enUnit } from './i18n.js'
 import { CrashScreen } from './Crash.jsx'
-import { sfx, sfxStop, sfxIsOn, setSfxOn } from './sfx.js'
+import { sfx, sfxStop, sfxIsOn, setSfxOn, bgm, bgmIsOn, setBgmOn } from './sfx.js'
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup } from 'firebase/auth'
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, getCountFromServer, runTransaction, onSnapshot, serverTimestamp } from 'firebase/firestore'
 
@@ -1363,6 +1363,7 @@ export default function App() {
   }, [gacha])
   const [menuOpen, setMenuOpen] = useState(false)
   const [sfxOnS, setSfxOnS] = useState(sfxIsOn)   // 효과음 켜짐(이 기기에 저장)
+  const [bgmOnS, setBgmOnS] = useState(bgmIsOn)   // 배경음 켜짐(이 기기에 저장)
   const [splash, setSplash] = useState(true)
   // 스플래시에서 프리로드가 끝날 때까지 잡아둔다. 12초 안전장치 — 어떤 이유로든 끝나지 않아도 시작은 되게
   const [preP, setPreP] = useState(0)
@@ -1993,6 +1994,7 @@ export default function App() {
       w.hsCd = Math.max(0, (w.hsCd || 0) - rawDt)  // 기본공격 히트스톱 재발동 쿨
       const st = S.current
       const hero = w.hero
+      bgm(w.adv ? 'adv' : w.ev ? 'ev' : 'wave')   // 배경음: 모험·이벤트 던전 전투 중이면 그 곡, 아니면 기본 웨이브(웨이브 보스전 포함)
       const melee = MELEE_MODES.includes(st.mode)
       const atkRange = heroRange(motRef.current, st.evo, st.mode)
 
@@ -3724,6 +3726,7 @@ export default function App() {
           <div data-edit="menu" style={st.menuPanel} onClick={e => e.stopPropagation()}>
             {DEV && <button style={st.menuItem} onClick={() => { setMenuOpen(false); setTutStep(0) }}>튜토리얼 보기(개발자)</button>}
             {EDITOR && <button style={st.menuItem} onClick={() => { setMotEdit(v => !v); setMenuOpen(false) }}>모션 편집 {motEdit ? '끄기' : '켜기'}</button>}
+            <button style={st.menuItem} onClick={() => { const v = !bgmOnS; setBgmOn(v); setBgmOnS(v) }}>{bgmOnS ? T('배경음 끄기') : T('배경음 켜기')}</button>
             <button style={st.menuItem} onClick={() => { const v = !sfxOnS; setSfxOn(v); setSfxOnS(v) }}>{sfxOnS ? T('효과음 끄기') : T('효과음 켜기')}</button>
             <button style={st.menuItem} onClick={() => window.open('/credits.html', '_blank')}>{T('효과음 출처')}</button>
             <div style={{ borderTop: '1px solid #3a2a14', margin: '4px 0' }} />
