@@ -4,6 +4,9 @@
 // 브라우저는 사용자가 화면을 한 번 누르기 전에는 소리를 못 낸다 → 첫 터치에서 오디오를 연다(unlock).
 const NAMES = ['hit1', 'hit2', 'hit3', 'crit', 'kill', 'hurt', 'pickup',
   'sk_slash', 'sk_blunt', 'sk_rock', 'sk_thunder', 'sk_wind', 'sk_fire', 'sk_roar',
+  // 스킬 길이·타격 횟수에 맞춘 소리(4차): 연타·관통 타격음, 이어지는 회오리, 던지기, 빨아들이기, 구르기
+  'slash_h1', 'slash_h2', 'slash_h3', 'wind_h1', 'wind_h2', 'fire_h1', 'fire_h2', 'thunder_h1', 'thunder_h2', 'rock_h1', 'rock_h2',
+  'tornado_loop', 'harpoon_throw', 'axe_spin', 'vortex_pull', 'roll',
   'upgrade', 'levelup', 'evolve', 'gacha', 'reveal', 'reveal_high', 'reward', 'chest',
   'boss_warn', 'boss_win', 'defeat', 'tap', 'error']
 // 같은 소리를 다시 낼 때까지 최소 간격(초). 연타·연속 처치·전리품이 한꺼번에 쏟아질 때 소리가 뭉개지지 않게
@@ -23,14 +26,14 @@ const last = {}                         // 이름 → 마지막으로 낸 시각
 const get = (n, ext) => fetch(`/sfx/${n}.${ext}`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
 function fetchAll() { for (const n of NAMES) if (!raw[n]) raw[n] = get(n, 'ogg') }
 function decode(c, ab) { return new Promise(res => { try { const p = c.decodeAudioData(ab, res, () => res(null)); if (p && p.catch) p.catch(() => res(null)) } catch { res(null) } }) }
-async function decodeAll() {
-  for (const n of NAMES) {
-    if (buf[n]) continue
+async function decodeAll() {   // 한꺼번에 푼다(하나씩 차례로 풀면 뒤쪽 소리가 첫 몇 초 동안 안 남)
+  await Promise.all(NAMES.map(async n => {
+    if (buf[n]) return
     let ab = await raw[n]
     let b = ab ? await decode(ctx, ab) : null
     if (!b) { ab = await get(n, 'mp3'); b = ab ? await decode(ctx, ab) : null }   // ogg 를 못 푸는 브라우저
     if (b) buf[n] = b
-  }
+  }))
 }
 function unlock() {
   try {
@@ -38,7 +41,16 @@ function unlock() {
       const AC = window.AudioContext || window.webkitAudioContext
       if (!AC) return
       ctx = new AC()
-      master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination)
+      master = ctx.createGain(); master.gain.value = 1
+      // 여러 소리가 한꺼번에 겹쳐 1을 넘으면 기기에서 딱 잘려 찢어지는 소리(지지직)가 난다 → 넘는 부분만 부드럽게 눌러 0.97 안에 둔다.
+      // 0.8 아래는 그대로 통과(하나씩 날 때 크기·소리는 안 바뀜 — 실측: 단일 소리 RMS 차이 0.01dB 이하). 곡선 범위를 ±4까지 쓰려고 앞에서 1/4로 줄여 넣는다
+      try {
+        const pre = ctx.createGain(); pre.gain.value = 0.25
+        const sh = ctx.createWaveShaper(), N = 8193, cv = new Float32Array(N), T = 0.8, CEIL = 0.97
+        for (let i = 0; i < N; i++) { const x = ((i / (N - 1)) * 2 - 1) * 4, a = Math.abs(x); cv[i] = Math.sign(x) * (a <= T ? a : T + (CEIL - T) * Math.tanh((a - T) / (CEIL - T))) }
+        sh.curve = cv; sh.oversample = '4x'
+        master.connect(pre); pre.connect(sh); sh.connect(ctx.destination)
+      } catch { master.connect(ctx.destination) }
       fetchAll(); decodeAll()
     }
     if (ctx.state !== 'running' && on && !document.hidden) ctx.resume().catch(() => {})
@@ -52,26 +64,33 @@ export function setSfxOn(v) {
   if (on) unlock()
 }
 // 소리 내기. name: 위 NAMES 중 하나, 또는 'hit'(기본 타격 3종을 돌아가며)
-export function sfx(name) {
+// key/gap: 최소 간격을 이름 대신 묶음으로 잴 때(여러 소리를 번갈아 쓰는 연타). 돌려주는 값은 sfxStop 으로 끊을 때 씀
+export function sfx(name, key, gap) {
   if (UI_NAMES.has(name)) uiN++
   if (!on || !ctx || ctx.state !== 'running') return
   const n = name === 'hit' ? 'hit' + (1 + (hitN++ % 3)) : name
   const b = buf[n]
   if (!b) return
-  const t = ctx.currentTime
-  if (last[name] != null && t - last[name] < (GAP[name] ?? GAP_DEF)) return
+  const t = performance.now() / 1000, k = key || name   // 간격은 화면 시계로 잰다(오디오 시계와 같은 실제 시간)
+  if (last[k] != null && t - last[k] < (gap ?? GAP[name] ?? GAP_DEF)) return
   if (voices >= MAX_VOICES) return
-  last[name] = t
+  last[k] = t
   try {
-    const s = ctx.createBufferSource()
-    s.buffer = b; s.connect(master); voices++
-    s.onended = () => { voices--; try { s.disconnect() } catch {} }
+    const s = ctx.createBufferSource(), g = ctx.createGain()
+    s.buffer = b; s.connect(g); g.connect(master); voices++
+    s.onended = () => { voices--; try { s.disconnect(); g.disconnect() } catch {} }
     s.start()
+    return { s, g }
   } catch {}
+}
+// 이어지는 소리를 fade 초 동안 잦아들게 하며 끊는다(토네이도 이펙트가 끝날 때)
+export function sfxStop(h, fade = 0.3) {
+  if (!h || !ctx) return
+  try { const t = ctx.currentTime; h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + fade); h.s.stop(t + fade + 0.02) } catch {}
 }
 
 if (typeof window !== 'undefined') {
-  // 첫 화면 그림을 먼저 받게 조금 늦게 소리 파일을 받아 둔다(전부 합쳐 약 0.4MB)
+  // 첫 화면 그림을 먼저 받게 조금 늦게 소리 파일을 받아 둔다(전부 합쳐 약 0.6MB)
   const early = () => setTimeout(fetchAll, 800)
   if (document.readyState === 'complete') early(); else window.addEventListener('load', early, { once: true })
   for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, unlock, true)

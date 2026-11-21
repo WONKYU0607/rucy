@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { initializeApp } from 'firebase/app'
 import { LANG, EN_ON, T, TF, L, enUnit } from './i18n.js'
 import { CrashScreen } from './Crash.jsx'
-import { sfx, sfxIsOn, setSfxOn } from './sfx.js'
+import { sfx, sfxStop, sfxIsOn, setSfxOn } from './sfx.js'
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup } from 'firebase/auth'
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, getCountFromServer, runTransaction, onSnapshot, serverTimestamp } from 'firebase/firestore'
 
@@ -697,11 +697,31 @@ const OFFLINE_RATE = 0.5            // 온라인 대비 효율 (50%)
 // 오프라인 처치 수 = 부재 시간 × 50% × '최근 온라인 처치 속도'(일반 웨이브를 깬 속도의 이동평균, 세이브에 저장).
 // 예전엔 기본공격 DPS로만 계산해서, 스킬이 피해 대부분을 내는 후반엔 오프라인 보상이 0에 가까웠다(2026-10-21)
 
-// 스킬별 효과음(2026-11-21, 스킬 그림 기준): 번개·베기·둔기·바위·포효·회오리·불. 첫 타격 때 한 번. 번개는 천둥 녹음을 1.6배 높인 소리(사이오닉 스톰 포함)
-const SK_SFX = { 1: 'sk_thunder', 2: 'sk_thunder', 7: 'sk_slash', 8: 'sk_blunt', 13: 'sk_blunt', 15: 'sk_blunt', 16: 'sk_rock', 17: 'sk_roar', 18: 'sk_rock',
-  20: 'sk_wind', 22: 'sk_wind', 23: 'sk_blunt', 24: 'sk_blunt', 25: 'sk_thunder', 26: 'sk_wind', 27: 'sk_fire', 28: 'sk_fire', 29: 'sk_thunder', 31: 'sk_wind',
-  32: 'sk_slash', 33: 'sk_rock', 34: 'sk_fire', 35: 'sk_wind', 36: 'sk_fire', 37: 'sk_slash', 38: 'sk_slash', 39: 'sk_slash', 40: 'sk_slash', 41: 'sk_slash',
-  42: 'sk_slash', 43: 'sk_slash', 44: 'sk_thunder', 45: 'sk_slash', 46: 'sk_slash', 47: 'sk_wind', 48: 'sk_wind' }
+// 스킬별 효과음(2026-11-21, 스킬 그림 기준 + 실측한 길이·타격 횟수에 맞춤)
+//  main: 첫 타격 / hit: 두 번째 타격부터 매번(연타·관통, 여러 개면 번갈아) / launch: 투사체 던지는 순간
+//  loop: 낙하 이펙트가 이어지는 동안(이펙트 끝나면 잦아듦) / pre: 시전 시작(구르기) / pull: 끌어당기기 시작(소용돌이)
+const SLASH_H = ['slash_h1', 'slash_h2', 'slash_h3'], WIND_H = ['wind_h1', 'wind_h2'], FIRE_H = ['fire_h1', 'fire_h2'], THUNDER_H = ['thunder_h1', 'thunder_h2'], ROCK_H = ['rock_h1', 'rock_h2']
+const SK_SND = {
+  1: { main: 'sk_thunder' }, 2: { launch: 'harpoon_throw', main: 'sk_thunder', hit: THUNDER_H }, 7: { main: 'sk_slash' }, 8: { main: 'sk_blunt' },
+  13: { pre: 'roll', main: 'sk_blunt' }, 15: { main: 'sk_blunt' }, 16: { main: 'sk_rock' }, 17: { main: 'sk_roar' }, 18: { main: 'sk_rock' },
+  20: { launch: 'sk_wind', main: 'sk_rock', hit: ROCK_H }, 22: { main: 'sk_wind' }, 23: { main: 'sk_blunt' }, 24: { main: 'sk_blunt' }, 25: { main: 'sk_thunder' },
+  26: { main: 'sk_wind', hit: WIND_H }, 27: { main: 'sk_fire', hit: FIRE_H }, 28: { main: 'sk_fire' }, 29: { main: 'sk_thunder', hit: THUNDER_H },
+  31: { launch: 'axe_spin', main: 'sk_slash', hit: SLASH_H }, 32: { main: 'sk_slash', hit: SLASH_H }, 33: { main: 'sk_rock', hit: ROCK_H }, 34: { main: 'sk_fire' },
+  35: { loop: 'tornado_loop', main: WIND_H, hit: WIND_H }, 36: { main: 'sk_fire', hit: FIRE_H },
+  37: { main: 'sk_slash', hit: SLASH_H }, 38: { main: 'sk_slash', hit: SLASH_H }, 39: { main: 'sk_slash', hit: SLASH_H }, 40: { main: 'sk_slash' },
+  41: { main: 'sk_slash', hit: SLASH_H }, 42: { main: 'sk_slash', hit: SLASH_H }, 43: { main: 'sk_slash' },
+  44: { loop: 'tornado_loop', main: 'sk_thunder', hit: THUNDER_H }, 45: { main: 'sk_slash', hit: SLASH_H }, 46: { main: 'sk_slash' },
+  47: { main: 'sk_wind' }, 48: { pull: 'vortex_pull', main: 'sk_wind' } }
+let _skSndN = 0
+const _skPick = v => (Array.isArray(v) ? v[_skSndN++ % v.length] : v)
+// 스킬 타격 소리: first=그 시전(투사체·이펙트)의 첫 타격이면 main, 아니면 hit.
+// 같은 스킬 타격 소리는 gap 초 안에 다시 내지 않는다 — 한 프레임에 여러 마리가 같이 맞을 때(첫 타 직후 바로 옆 몹) 한 번만.
+// 연타는 0.06초(0.1초 간격 연타가 프레임이 들쭉날쭉해도 다 나게), 관통 투사체는 0.12초(다닥다닥 붙은 몹을 연달아 꿰뚫을 때 소리가 겹겹이 쌓여 지지직거리지 않게)
+function skHitSfx(id, first) {
+  const c = SK_SND[id]; if (!c) return
+  if (first) { if (c.main) sfx(_skPick(c.main), 'skh' + id, 0) }
+  else if (c.hit) sfx(_skPick(c.hit), 'skh' + id, c.launch ? 0.12 : 0.06)
+}
 const SKILLS = SKILL_SHEET.map(c => {
   const len = c.charSeq ? c.charSeq.length : c.n
   const ft = SKILL_FRAME_T[c.id] || Array(len).fill(0.15)
@@ -2184,7 +2204,7 @@ export default function App() {
               // 먼저 준비된 순. 같은 순간에 준비됐으면 번호가 큰(센) 스킬부터 (2026-10-21, 예전엔 칸 순서라 뒤 칸이 굶었음)
               if (ready < 0 || w.skillRdy[si] < w.skillRdy[ready] || (w.skillRdy[si] === w.skillRdy[ready] && (SKILLS[si].rank || 0) > (SKILLS[ready].rank || 0))) ready = si
             }
-            if (ready >= 0) { w.skill = ready; w.skillSnd = false; w.skillT = 0; w.skillDid = false; w.skillFx = false; w.skillNext = 0; w.skillCd[ready] = skEff(SKILLS[ready]).cd * skEnhCdMult(st.skEnh, SKILLS[ready].id) }   // 강화하면 쿨타임 감소
+            if (ready >= 0) { w.skill = ready; w.skillSnd = false; w.skillPullSnd = false; { const _sc = SK_SND[SKILLS[ready].id]; if (_sc && _sc.pre) sfx(_sc.pre) } w.skillT = 0; w.skillDid = false; w.skillFx = false; w.skillNext = 0; w.skillCd[ready] = skEff(SKILLS[ready]).cd * skEnhCdMult(st.skEnh, SKILLS[ready].id) }   // 강화하면 쿨타임 감소
           }
         } else {
           const sk = SKILLS[w.skill]
@@ -2209,6 +2229,7 @@ export default function App() {
                 aoe: __e2.aoe, rng: rng2, hx: w.heroX, stun: sk.stun || 0,
                 tick: _fxc.tick ?? sk.fx.tick ?? 0, nextHit: 0,
                 dot: skDot(_fxc, st.atk * __e2.dmgMult * skEnhMult(st.skEnh, sk.id)) })   // tick>0 이면 hitP 단발 대신 그 간격으로 계속 때린다
+              { const _sc = SK_SND[sk.id]; if (_sc && _sc.loop) w.strikes[w.strikes.length - 1].loopSnd = sfx(_sc.loop) }   // 이펙트가 이어지는 동안 깔리는 소리
             }
           }
           // 한 번 발동할 때 하는 일(투사체 생성 / 광역·단일 데미지). 연타면 이걸 간격마다 반복한다.
@@ -2226,14 +2247,18 @@ export default function App() {
               const ft = (_ftA || FX_FRAME_T[sk.id] || sk.fx.fly.map(() => 1 / PROJ_FPS)).map(t => t / _spd)
               const fe = []; let fa = 0; for (const t of ft) { fa += t; fe.push(fa) }
               w.projs.push({ id: sk.id, fly: sk.fx.fly, impact: sk.fx.impact || null, x: w.heroX + 70, t: 0, dmg, h: sk.fx.fxH ?? sk.h, scale: sk.fx.flyScale || 1, yOff: sk.fx.yOff ?? 40, fe, feTotal: fa })
+              { const _sc = SK_SND[sk.id]; if (_sc && _sc.launch) sfx(_sc.launch) }   // 던지는 순간
             } else if (sk.fx && sk.fx.type === 'strike') {
               // 이펙트는 위 startP 시점에 이미 생성됨(시전당 1개). 데미지도 그 이펙트가 처리(연타 포함)
             } else if (__ef.aoe) {
               const rng = __ef.rangePx || Infinity   // 히어로 기준 px 이내만, 0/null이면 화면 전체(메테오)
-              for (const t of w.enemies) if (!t.dead && t.x - (t.fxOff || 0) - w.heroX < rng) { applySkillDmg(t, dmg, noStop, _dot); if (sk.stun) t.stun = sk.stun; if (!w.skillSnd) { w.skillSnd = true; sfx(SK_SFX[sk.id]) } }
+              let _any = false
+              for (const t of w.enemies) if (!t.dead && t.x - (t.fxOff || 0) - w.heroX < rng) { applySkillDmg(t, dmg, noStop, _dot); if (sk.stun) t.stun = sk.stun; _any = true }
+              if (_any) { skHitSfx(sk.id, !w.skillSnd); w.skillSnd = true }   // 연타면 타마다
             } else {
               const targets = w.enemies.filter(e => !e.dead).sort((a, b) => a.x - b.x).slice(0, sk.maxTargets || 1)
-              for (const t of targets) { applySkillDmg(t, dmg, noStop, _dot); if (!w.skillSnd) { w.skillSnd = true; sfx(SK_SFX[sk.id]) } }
+              for (const t of targets) applySkillDmg(t, dmg, noStop, _dot)
+              if (targets.length) { skHitSfx(sk.id, !w.skillSnd); w.skillSnd = true }
             }
             if (!noStop) w.shake = 8
           }
@@ -2245,6 +2270,7 @@ export default function App() {
             w.pull = (w.skillT >= _p0 && w.skillT <= _p1)
               ? { x: w.heroX + _pp, rng: skEff(sk).rangePx || 300, boss: (_pc.pullBoss ?? 0) > 0, rate: _pc.pullRate ?? 6 }
               : null
+            if (w.pull && !w.skillPullSnd) { w.skillPullSnd = true; const _sc = SK_SND[sk.id]; if (_sc && _sc.pull) sfx(_sc.pull) }   // 빨아들이는 소리
           } else w.pull = null
           const _tick = (motRef.current.skFx[sk.id] || {}).tick ?? ((sk.fx && sk.fx.tick) || 0)
           if (_tick > 0 && !(sk.fx && sk.fx.type === 'strike')) {
@@ -2286,7 +2312,7 @@ export default function App() {
             if (!e.dead && !prj.hitSet.has(e) && Math.abs(e.x - prj.x) < 45) {
               prj.hitSet.add(e)
               applySkillDmg(e, prj.dmg, prj.stopped)   // 히트스톱은 첫 타에만 — 나머지는 매끄럽게 관통
-              if (!prj.stopped) sfx(SK_SFX[prj.id])
+              skHitSfx(prj.id, !prj.stopped)   // 첫 적은 main, 꿰뚫고 지나는 적마다 hit
               prj.stopped = true
               if (prj.impact) w.strikes.push({ id: prj.id, frames: [prj.impact], x: e.x, t: 0, dur: 0.35, dmg: 0, hitDone: true, h: prj.h })
             }
@@ -2305,7 +2331,7 @@ export default function App() {
             let _hitAny = false
             if (stk.aoe) { for (const e of w.enemies) if (!e.dead && e.x - (e.fxOff || 0) - stk.hx < stk.rng) { applySkillDmg(e, stk.dmg, noStop, _dot); _hitAny = true; if (stk.stun) e.stun = stk.stun } }
             else { const e = w.enemies.find(e2 => !e2.dead && Math.abs(e2.x - (e2.fxOff || 0) - stk.x) < 70); if (e) { applySkillDmg(e, stk.dmg, noStop, _dot); _hitAny = true } }
-            if (_hitAny && !stk.snd) { stk.snd = true; sfx(SK_SFX[stk.id]) }
+            if (_hitAny) { skHitSfx(stk.id, !stk.snd); stk.snd = true }   // 연타면 타마다
           }
           if (stk.tick > 0) {
             // 연타: 이펙트 시작(0초)부터 끝날 때까지 tick 간격으로. hitP는 무시된다.
@@ -2321,6 +2347,7 @@ export default function App() {
             _hit(false)
           }
         }
+        for (const s of w.strikes) if (s.loopSnd && s.t >= s.dur) { sfxStop(s.loopSnd, 0.3); s.loopSnd = null }   // 이어지던 소리는 이펙트 끝에 맞춰 잦아듦
         w.strikes = w.strikes.filter(s => s.t < s.dur)
 
         // 낙석 업데이트
