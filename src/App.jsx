@@ -665,6 +665,14 @@ const rollItem = (lv = 1) => {
   for (let i = 1; i <= EQUIP_MAX; i++) { r -= w[i - 1]; if (r <= 0) return i }
   return EQUIP_MAX - 1
 }
+// ── 확률 공개(2026-11-23, 확률형 아이템 정보 공개) ──
+// 실제 뽑기(rollItem)와 같은 가중치(itemWeightLv)를 그대로 나눠 % 로 바꾼다 → 표의 숫자 = 실제 확률(가중치를 바꾸면 표도 저절로 바뀐다)
+const gachaProbs = lv => { const w = Array.from({ length: EQUIP_MAX }, (_, x) => itemWeightLv(x + 1, lv)); const t = w.reduce((a, b) => a + b, 0); return w.map(v => (t > 0 ? v / t * 100 : 0)) }
+const fmtOdds = p => {   // 아주 작은 확률도 유효숫자 3자리까지 보이게(지수 표기 없이)
+  if (!(p > 0)) return '-'
+  const d = p >= 1 ? 2 : Math.min(12, Math.max(2, 2 - Math.floor(Math.log10(p))))
+  return p.toFixed(d).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '') + '%'
+}
 const invKey = (cat, i) => `${cat}:${i}`
 // ── 장비 능력치 (2026-10-21 구조 확정, 수치는 마지막 곡선 단계에서 조정) ──
 // 등급 기본값: 장비 번호마다 ×GEAR_STEP (1번 +100% → 30번 약 +3만%) — 표시는 크지만 몹 체력도 지수라 실제 세기는 곡선으로 맞춘다
@@ -1336,6 +1344,8 @@ export default function App() {
   const [skCard, setSkCard] = useState(init.skCard || {})   // 스킬별 보유 카드 수 { 스킬id: 개수 }
   const [skEnh, setSkEnh] = useState(init.skEnh || {})      // 스킬별 강화 단계 { 스킬id: 단계 }
   const [cardRes, setCardRes] = useState(null)              // 스킬 카드 소환 결과
+  const [probOpen, setProbOpen] = useState(false)           // 확률 정보 창(상점 탭에 맞는 표)
+  const [probLv, setProbLv] = useState(1)                   // 확률 정보 창에서 보는 소환 레벨
   // 카드 결과는 같은 스킬끼리 묶어 한 칸으로 보여준다(x2, x3) — 공개 단위도 이 묶음 기준
   const cardCells = cardRes ? Object.entries(cardRes.ids.reduce((m, id) => ({ ...m, [id]: (m[id] || 0) + 1 }), {})) : []
   const [cShown, setCShown] = useState(0)
@@ -4105,6 +4115,55 @@ export default function App() {
         )
       })()}
 
+      {probOpen && (
+        <div style={st.evpOverlay} onClick={() => { if (!uiEdit) setProbOpen(false) }}>
+          <div data-edit="probwin" style={st.probWin} onClick={e => e.stopPropagation()}>
+            <div data-edit="probtitle" style={st.probTitle}>{shopTab === '스킬 카드' ? T('스킬 카드 소환 확률') : T('장비 소환 확률')}</div>
+            <div style={st.probScroll}>
+              {shopTab === '스킬 카드' ? (() => {
+                const pool = learnedSkills(), each = pool.length ? 100 / pool.length : 0
+                return (<>
+                  <div style={st.probNote}>{TF('지금 진화 단계의 스킬 {0}종(액티브·패시브) 중 하나가 모두 같은 확률로 나옵니다. 진화하면 목록이 바뀝니다.', pool.length)}</div>
+                  <table style={st.probTable}><thead><tr><th style={st.probTh}>{T('스킬')}</th><th style={st.probTh}>{T('확률')}</th></tr></thead>
+                    <tbody>{pool.map(k => (<tr key={k.id}><td style={{ ...st.probTd, textAlign: 'left' }}>{k.name}{k.passive ? ` (${T('패시브')})` : ''}</td><td style={st.probTd}>{fmtOdds(each)}</td></tr>))}</tbody></table>
+                  <div style={st.probNote}>{T('1회·10회 소환 모두 같은 확률입니다.')}</div>
+                </>)
+              })() : (() => {
+                const P = gachaProbs(probLv)
+                return (<>
+                  <div style={st.probNote}>{T('무기·방어구·유물은 같은 확률표를 쓰고, 종류마다 지금 소환 레벨의 표가 적용됩니다.')}</div>
+                  <div style={st.probNote}>{TF('지금 소환 레벨: 무기 {0} · 방어구 {1} · 유물 {2}', gachaLv['무기'] || 1, gachaLv['방어구'] || 1, gachaLv['유물'] || 1)}</div>
+                  <div style={st.probLvRow}>
+                    {Array.from({ length: GACHA_MAXLV }, (_, k) => k + 1).map(l => (
+                      <button key={l} data-edit="problv" style={{ ...st.probLvBtn, ...(probLv === l ? st.probLvOn : null) }} onClick={() => setProbLv(l)}>Lv.{l}</button>
+                    ))}
+                  </div>
+                  <table style={st.probTable}>
+                    <thead><tr><th style={st.probTh}>{T('등급')}</th>{[5, 4, 3, 2, 1].map(t => <th key={t} style={st.probTh}>{TF('{0}등급', t)}</th>)}<th style={st.probTh}>{T('합계')}</th></tr></thead>
+                    <tbody>{GRADE_NAMES.map((g, b) => {
+                      const ids = [1, 2, 3, 4, 5].map(k => b * 5 + k)          // 줄 안 5등급(약)→1등급(강) = 번호 순서
+                      const sum = ids.reduce((a, i) => a + P[i - 1], 0)
+                      return (<tr key={g}><td style={{ ...st.probTd, color: GRADE_COLOR[g], fontWeight: 800 }}>{T(g)}</td>
+                        {ids.map(i => <td key={i} style={st.probTd}>{fmtOdds(P[i - 1])}</td>)}
+                        <td style={{ ...st.probTd, fontWeight: 800 }}>{fmtOdds(sum)}</td></tr>)
+                    })}</tbody>
+                  </table>
+                  <div style={st.probNote}>{T('신화 1등급은 소환으로 나오지 않고 융합(같은 장비 5개 → 다음 장비)으로만 얻습니다.')}</div>
+                  <div style={st.probNote}>{T('1회·10회 소환 모두 같은 확률입니다.')}</div>
+                  <div style={st.probSub}>{T('소환 레벨업 보상 (확정 지급)')}</div>
+                  <table style={st.probTable}><thead><tr><th style={st.probTh}>{T('레벨')}</th><th style={st.probTh}>{T('필요한 소환 횟수')}</th><th style={st.probTh}>{T('보상')}</th></tr></thead>
+                    <tbody>{Array.from({ length: GACHA_MAXLV - 1 }, (_, k) => k + 2).map(l => {
+                      const rw = GACHA_LV_REWARD[l]
+                      return (<tr key={l}><td style={st.probTd}>Lv.{l - 1} → Lv.{l}</td><td style={st.probTd}>{fmt(gachaNeed(l - 1))}</td>
+                        <td style={st.probTd}>{rw ? <span style={{ color: gradeColorOf(rw[0]) }}>{T(gradeNameOf(rw[0]))} {TF('{0}등급', tierOf(rw[0]))} x{rw[1]}</span> : '-'}</td></tr>)
+                    })}</tbody></table>
+                </>)
+              })()}
+            </div>
+            <button data-edit="probclose" style={st.probClose} onClick={() => setProbOpen(false)}>{T('닫기')}</button>
+          </div>
+        </div>
+      )}
       {cardRes && (
         <div style={st.evpOverlay} onClick={() => { if (cShown < cardCells.length) setCShown(cardCells.length); else setCardRes(null) }}>
           <div data-edit="cardwin" style={st.cardResWin} onClick={e => { e.stopPropagation(); if (cShown < cardCells.length) setCShown(cardCells.length) }}>
@@ -4535,6 +4594,9 @@ export default function App() {
                 <button key={t} data-edit="shoptab" style={{ ...st.shopTab, ...(shopTab === t ? st.shopTabOn : {}) }}
                   onClick={() => { if (!uiEdit) setShopTab(t) }}><span data-edit="shoptabt" style={st.shopTabText}>{T(t)}</span></button>
               ))}
+            </div>
+            <div style={st.probRow}>
+              <button data-edit="probbtn" style={st.probBtn} onClick={() => { if (uiEdit) return; setProbLv(gachaLv['무기'] || 1); setProbOpen(true) }}>{T('확률 정보')}</button>
             </div>
             {shopTab === '스킬 카드' && (
               <div data-edit="shoprow" style={{ ...st.row, minHeight: 'var(--pd-shoprowmin)', transform: 'translate(var(--pd-shoprow-x), var(--pd-shoprow-y))' }}>
@@ -5161,7 +5223,7 @@ export default function App() {
             const g = EDIT_GROUPS[editSel]; if (!g) return null
             const nudge = (k, d, lo, hi) => { setUiCfg(c => ({ ...c, [k]: Math.min(hi, Math.max(lo, Math.round((c[k] + d) * 2) / 2)) })); localStorage.setItem('paleoUiTs', String(Date.now())) }
             const nbtn = { width: 26, height: 26, flexShrink: 0, borderRadius: 6, border: '1px solid #5a4028', background: '#2c2013', color: GOLD, fontSize: 14, lineHeight: 1, padding: 0 }
-            const rng = k => (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
+            const rng = k => k.startsWith('prob') ? (k.endsWith('fz') ? 40 : (k === 'probww' || k === 'probwh') ? 600 : 300) : (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
             const rmin = k => k === 'equipcols' ? 3 : 0
             return <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -5612,6 +5674,11 @@ Object.assign(EDIT_GROUPS, {
   shoptab: { label: '상점 탭', size: ['shoptabw', 'shoptabh', 'shoptabfz'], pos: 'shoptab' },
   shopad: { label: '광고 뽑기 버튼', size: ['shopadw', 'shopadh'], pos: 'shopad' },
   shopadt: { label: '광고 버튼 글씨', size: ['shopadfz'], pos: 'shopadt' },
+  probbtn: { label: '확률 정보 버튼', size: ['probbw', 'probbh', 'probbfz'], pos: 'probbtn' },
+  probwin: { label: '확률 정보 창', size: ['probww', 'probwh', 'probfz'], pos: 'probwin' },
+  probtitle: { label: '확률 창 제목', size: ['probtfz'], pos: 'probtitle' },
+  problv: { label: '확률 창 레벨 칸', size: ['problvw', 'problvh', 'problvfz'], pos: 'problv' },
+  probclose: { label: '확률 창 닫기', size: ['probclw', 'probclh', 'probclfz'], pos: 'probclose' },
   shoptabt: { label: '상점 탭 글씨', size: ['shoptabfz'], pos: 'shoptabt' },
   cardwin: { label: '카드결과 창', size: ['cardww', 'cardwh', 'cardgap'], pos: 'cardwin' },
   cardtitle: { label: '카드결과 제목', size: ['cardtfz'], pos: 'cardtitle' },
@@ -5712,6 +5779,8 @@ Object.assign(UI_LABELS, {
   shoptabw: '탭 너비', shoptabh: '탭 높이', shoptabfz: '글씨 크기',
   shopadt: '글씨 크기', shopic0w: '아이콘 가로',
   shopadw: '버튼 너비', shopadh: '버튼 높이', shopadfz: '글씨 크기',
+  probbw: '버튼 너비', probbh: '버튼 높이', probbfz: '글씨 크기', probww: '창 너비', probwh: '창 높이', probfz: '표 글자', probtfz: '글자 크기',
+  problvw: '칸 너비', problvh: '칸 높이', problvfz: '글씨 크기', probclw: '버튼 너비', probclh: '버튼 높이', probclfz: '글씨 크기',
   cardww: '창 너비', cardwh: '창 높이', cardgap: '카드 간격', cardtfz: '글자 크기',
   cardcw: '카드 너비', cardch: '카드 높이', cardnfz: '글자 크기', cardcfz: '글자 크기',
   cardclw: '버튼 너비', cardclh: '버튼 높이', cardclfz: '글씨 크기',
@@ -5747,7 +5816,7 @@ ${['tutwin', 'tutface', 'tutskip'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${
 --pd-nav-x:${c.navX}px;--pd-nav-y:${c.navY}px;--pd-cost-x:${c.costX}px;--pd-cost-y:${c.costY}px;
 --pd-pill-x:${c.pillX}px;--pd-pill-y:${c.pillY}px;--pd-icon-x:${c.iconX}px;--pd-icon-y:${c.iconY}px;
 ${[0, 1, 2, 3, 4, 5].map(i => `--pd-evoimg${i}:${c['evoimg' + i]}px;--pd-evoimg${i}-x:${c['evoimg' + i + 'X']}px;--pd-evoimg${i}-y:${c['evoimg' + i + 'Y']}px;`).join('')}--pd-slotfz:${c.slotfz}px;
---pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
+--pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-probbw:${c.probbw}px;--pd-probbh:${c.probbh}px;--pd-probbfz:${c.probbfz}px;--pd-probww:${c.probww}px;--pd-probwh:${c.probwh}px;--pd-probfz:${c.probfz}px;--pd-probtfz:${c.probtfz}px;--pd-problvw:${c.problvw}px;--pd-problvh:${c.problvh}px;--pd-problvfz:${c.problvfz}px;--pd-probclw:${c.probclw}px;--pd-probclh:${c.probclh}px;--pd-probclfz:${c.probclfz}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
 ${DINO_KEYS.map(k => `--pd-advico${k}w:${c['advico' + k + 'w']}px;--pd-advico${k}h:${c['advico' + k + 'h']}px;--pd-advico${k}-x:${c['advico' + k + 'X']}px;--pd-advico${k}-y:${c['advico' + k + 'Y']}px;`).join('')}
 --pd-catfz:${c.catfz}px;--pd-spbarfz:${c.spbarfz}px;--pd-equipimg:${c.equipimg}%;--pd-equiptier:${c.equiptier}px;
 --pd-panel-x:${c.panelX}px;--pd-panel-y:${c.panelY}px;--pd-row-x:${c.rowX}px;--pd-row-y:${c.rowY}px;
@@ -5774,7 +5843,7 @@ ${['eqtier', 'eqimg', 'shoprow', 'shopic', 'shopt', 'shopsub', 'shopb', 'shopbt'
 --pd-hp-x:${c.hpX}px;--pd-hp-y:${c.hpY}px;--pd-boss-x:${c.bossX}px;--pd-boss-y:${c.bossY}px;--pd-clear-x:${c.clearX}px;--pd-clear-y:${c.clearY}px;--pd-wave-x:${c.waveX}px;--pd-wave-y:${c.waveY}px;--pd-wtitle-x:${c.wtitleX}px;--pd-wtitle-y:${c.wtitleY}px;--pd-dia-x:${c.diaX}px;--pd-dia-y:${c.diaY}px;--pd-btext-x:${c.btextX}px;--pd-btext-y:${c.btextY}px;
 --pd-trsz:${c.trsz}px;--pd-offw:${c.offw}px;--pd-offtfz:${c.offtfz}px;--pd-offnfz:${c.offnfz}px;--pd-offcw:${c.offcw}px;--pd-offch:${c.offch}px;--pd-offcgap:${c.offcgap}px;--pd-offcic:${c.offcic}px;--pd-offcvfz:${c.offcvfz}px;--pd-offcrfz:${c.offcrfz}px;--pd-offbtw:${c.offbtw}px;--pd-offbth:${c.offbth}px;--pd-offbfz:${c.offbfz}px;--pd-offclw:${c.offclw}px;--pd-offclh:${c.offclh}px;--pd-offcfz:${c.offcfz}px;--pd-fuseallw:${c.fuseallw}px;--pd-fuseallh:${c.fuseallh}px;--pd-fuseallfz:${c.fuseallfz}px;
 --pd-skicon:${c.skicon}%;--pd-slicon:${c.slicon}%;--pd-advbw:${c.advbw}px;--pd-advbh:${c.advbh}px;--pd-advbfz:${c.advbfz}px;--pd-advww:${c.advww}px;--pd-advwh:${c.advwh}px;--pd-adviw:${c.adviw}px;--pd-advih:${c.advih}px;--pd-advibw:${c.advibw}px;--pd-advibh:${c.advibh}px;--pd-advmbw:${c.advmbw}px;--pd-advmbh:${c.advmbh}px;--pd-advrbw:${c.advrbw}px;--pd-advrbh:${c.advrbh}px;--pd-advwbw:${c.advwbw}px;--pd-advwbh:${c.advwbh}px;--pd-advsw:${c.advsw}px;--pd-advsh:${c.advsh}px;--pd-advsfz:${c.advsfz}px;--pd-advbarw:${c.advbarw}px;--pd-advbarh:${c.advbarh}px;--pd-advmonkfz:${c.advmonkfz}px;--pd-advmonvfz:${c.advmonvfz}px;--pd-advregkfz:${c.advregkfz}px;--pd-advregvfz:${c.advregvfz}px;--pd-advrewkfz:${c.advrewkfz}px;--pd-advrewvfz:${c.advrewvfz}px;--pd-advrewic:${c.advrewic}px;--pd-advmfz:${c.advmfz}px;--pd-advrfz:${c.advrfz}px;--pd-advwfz:${c.advwfz}px;--pd-advew:${c.advew}px;--pd-adveh:${c.adveh}px;--pd-advefz:${c.advefz}px;--pd-advcw:${c.advcw}px;--pd-advch:${c.advch}px;--pd-advcfz:${c.advcfz}px;--pd-questsz:${c.questsz}px;--pd-matchipic:${c.matchipic}px;--pd-matchipfz:${c.matchipfz}px;--pd-allychipic:${c.allychipic}px;--pd-allychipfz:${c.allychipfz}px;--pd-dtabh:${c.dtabh}px;--pd-dtabfz:${c.dtabfz}px;--pd-dgradefz:${c.dgradefz}px;--pd-dtitlefz:${c.dtitlefz}px;--pd-darrowfz:${c.darrowfz}px;--pd-diconsz:${c.diconsz}px;--pd-dtierfz:${c.dtierfz}px;--pd-dstatfz:${c.dstatfz}px;--pd-denhh:${c.denhh}px;--pd-denhfz:${c.denhfz}px;--pd-denhic:${c.denhic}px;--pd-dequiph:${c.dequiph}px;--pd-dequipfz:${c.dequipfz}px;--pd-dfuseh:${c.dfuseh}px;--pd-dfusefz:${c.dfusefz}px;--pd-dstepsz:${c.dstepsz}px;--pd-dstepfz:${c.dstepfz}px;
-${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
+${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'probbtn', 'probwin', 'probtitle', 'problv', 'probclose', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
 }`
 const st = {
   outer: { position: 'fixed', inset: 0, background: '#000', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', overflow: 'hidden' },
@@ -6390,6 +6459,38 @@ const st = {
     padding: 0, flexShrink: 0, cursor: 'pointer',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   },
+  probRow: { display: 'flex', justifyContent: 'flex-end', marginBottom: 4, flexShrink: 0 },
+  probBtn: {                                                // 확률 정보 버튼(상점 탭 줄 아래 오른쪽)
+    width: 'var(--pd-probbw)', height: 'var(--pd-probbh)', fontSize: 'var(--pd-probbfz)',
+    transform: 'translate(var(--pd-probbtn-x), var(--pd-probbtn-y))',
+    borderRadius: 6, border: '1px solid #6a4a28', background: 'rgba(0,0,0,0.35)', color: '#e8d5a8',
+    fontWeight: 700, padding: 0, cursor: 'pointer', fontFamily: "'Do Hyeon', sans-serif", whiteSpace: 'nowrap',
+  },
+  probWin: {
+    position: 'relative', width: 'var(--pd-probww)', maxHeight: 'var(--pd-probwh)', boxSizing: 'border-box',
+    transform: 'translate(var(--pd-probwin-x), var(--pd-probwin-y))',
+    background: 'linear-gradient(180deg,#2a1d10,#160f07)', border: `2px solid ${GOLD_D}`, borderRadius: 12, padding: 12,
+    display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, overflow: 'hidden',
+  },
+  probTitle: { fontSize: 'var(--pd-probtfz)', fontWeight: 800, color: GOLD, textAlign: 'center', flexShrink: 0, transform: 'translate(var(--pd-probtitle-x), var(--pd-probtitle-y))' },
+  probScroll: { flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--pd-probfz)' },
+  probNote: { color: '#c9b48c', lineHeight: 1.35, wordBreak: 'keep-all', flexShrink: 0 },
+  probSub: { color: GOLD, fontWeight: 800, marginTop: 4, flexShrink: 0 },
+  probLvRow: { display: 'flex', flexWrap: 'wrap', gap: 4, flexShrink: 0 },
+  probLvBtn: {
+    width: 'var(--pd-problvw)', height: 'var(--pd-problvh)', fontSize: 'var(--pd-problvfz)',
+    transform: 'translate(var(--pd-problv-x), var(--pd-problv-y))',
+    borderRadius: 6, border: '1px solid #4a3a22', background: 'rgba(0,0,0,0.3)', color: '#a8946e', fontWeight: 700, padding: 0, cursor: 'pointer',
+  },
+  probLvOn: { color: '#2a1c0a', border: '1px solid #f0b040', background: 'linear-gradient(180deg,#ffcf5a,#e8992a)' },
+  probTable: { width: '100%', borderCollapse: 'collapse', flexShrink: 0, fontVariantNumeric: 'tabular-nums' },
+  probTh: { color: '#f0dfae', fontWeight: 800, padding: '3px 2px', borderBottom: '1px solid #6a4a28', textAlign: 'center', whiteSpace: 'nowrap' },
+  probTd: { color: '#efe2c4', padding: '3px 2px', borderBottom: '1px solid rgba(106,74,40,0.4)', textAlign: 'center', whiteSpace: 'nowrap' },
+  probClose: {
+    alignSelf: 'center', width: 'var(--pd-probclw)', height: 'var(--pd-probclh)', fontSize: 'var(--pd-probclfz)',
+    transform: 'translate(var(--pd-probclose-x), var(--pd-probclose-y))',
+    borderRadius: 8, border: `1px solid ${GOLD_D}`, background: 'linear-gradient(180deg,#d4872e,#a85f1f)', color: '#fff', fontWeight: 800, padding: 0, flexShrink: 0,
+  },
   shopAdText: {
     fontSize: 'var(--pd-shopadfz)', color: '#f3e6d0', fontWeight: 800, lineHeight: 1.25,
     textShadow: '0 1px 2px #000', whiteSpace: 'nowrap',
@@ -6775,6 +6876,9 @@ Object.assign(UI_DEFAULT, {
   wbexitw: 48, wbexith: 22, wbexitfz: 11, wbexitX: 7, wbexitY: 70,   // 웨이브 보스전 나가기 — 모험 나가기와 같은 자리(둘은 동시에 안 뜬다)
   shoptabw: 191, shoptabh: 28, shoptabfz: 13, shoptabX: 8, shoptabY: 2,
   shopadw: 36, shopadh: 34, shopadfz: 8, shopadX: 0, shopadY: 0, shopadtX: 0, shopadtY: 0,
+  probbw: 64, probbh: 20, probbfz: 11, probbtnX: 0, probbtnY: 0,                  // 확률 정보 버튼(2026-11-23)
+  probww: 380, probwh: 600, probfz: 10, probwinX: 0, probwinY: 0, probtfz: 16, probtitleX: 0, probtitleY: 0,   // 확률 정보 창
+  problvw: 40, problvh: 22, problvfz: 11, problvX: 0, problvY: 0, probclw: 80, probclh: 28, probclfz: 13, probcloseX: 0, probcloseY: 0,
   shoptabtX: 0, shoptabtY: 0, shopic0w: 43, shopgiftw: 26, shopgifth: 26, shopgiftX: 0, shopgiftY: 0,
   cardww: 300, cardwh: 420, cardgap: 8, cardwinX: 0, cardwinY: 0,       // 스킬 카드 결과창
   cardtfz: 16, cardtitleX: 0, cardtitleY: 0,

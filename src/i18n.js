@@ -150,6 +150,13 @@ const EN = {
   '로그인 확인 중…': 'Checking sign-in…', 'Google 계정으로 시작': 'Sign in with Google', '저장 기록 불러오는 중…': 'Loading your save…',
   '게임 로드중… {0}%': 'Loading… {0}%',
   // 메뉴
+  '확률 정보': 'Odds', '장비 소환 확률': 'Gear Summon Odds', '스킬 카드 소환 확률': 'Skill Card Summon Odds', '합계': 'Total', '확률': 'Chance', '등급': 'Grade',   // 확률 공개(2026-11-23)
+  '지금 진화 단계의 스킬 {0}종(액티브·패시브) 중 하나가 모두 같은 확률로 나옵니다. 진화하면 목록이 바뀝니다.': 'One of the {0} skills (active and passive) of your current evolution stage, each with equal odds. The list changes when you evolve.',
+  '1회·10회 소환 모두 같은 확률입니다.': 'Single and 10x summons have the same odds.',
+  '무기·방어구·유물은 같은 확률표를 쓰고, 종류마다 지금 소환 레벨의 표가 적용됩니다.': 'Weapons, armor and relics share these tables; each uses the table for its current summon level.',
+  '지금 소환 레벨: 무기 {0} · 방어구 {1} · 유물 {2}': 'Current summon level: Weapon {0} · Armor {1} · Relic {2}',
+  '신화 1등급은 소환으로 나오지 않고 융합(같은 장비 5개 → 다음 장비)으로만 얻습니다.': 'Mythic Tier 1 cannot be summoned; it is only obtained by fusion (5 of the same gear → the next gear).',
+  '소환 레벨업 보상 (확정 지급)': 'Summon level-up rewards (guaranteed)', '레벨': 'Level', '필요한 소환 횟수': 'Summons needed', '보상': 'Reward',
   '배경음 끄기': 'Turn Music Off', '배경음 켜기': 'Turn Music On',   // 배경음(2026-11-22)
   '효과음 끄기': 'Turn Sound Off', '효과음 켜기': 'Turn Sound On', '효과음 출처': 'Sound Credits',   // 효과음(2026-11-21)
   '로그아웃': 'Sign Out', '구글 로그인 · 저장 연동': 'Sign in with Google · Cloud Save',
