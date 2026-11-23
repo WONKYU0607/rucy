@@ -673,6 +673,33 @@ const fmtOdds = p => {   // 아주 작은 확률도 유효숫자 3자리까지 �
   const d = p >= 1 ? 2 : Math.min(12, Math.max(2, 2 - Math.floor(Math.log10(p))))
   return p.toFixed(d).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '') + '%'
 }
+// ── 유료 상품(2026-11-23) ── 구성은 처음 제안안 그대로. 가격(price, 원)은 사용자가 나중에 정한다 — 여기 숫자만 고치면 화면 전체에 반영
+// id 는 나중에 구글 플레이 결제 상품 ID 로 그대로 쓴다. 실제 결제는 앱 빌드 때 연결: 지금 웹에선 [구매]가 안내만 띄우고, 개발자 모드에서만 시험 지급
+const SHOP_PACKS = {
+  remove_ads: { price: 9900, name: '광고 제거', note: '영구' },
+  starter_pack: { price: 2200, name: '스타터 패키지', note: '계정당 1번', rw: { gem: 15000, ruby: 10, pearl: 200 } },
+  growth_pass_1: { price: 9900, name: '성장 패스', note: '영웅 Lv.10~300' },
+}
+const EVO_PACKS = [null,   // 진화 단계(1~5)마다 그 진화 직후 EVO_PACK_HOURS 시간만 열리는 1회 상품
+  { id: 'evo_pack_1', price: 3300, rw: { gem: 10000, ruby: 5, pearl: 100 } },
+  { id: 'evo_pack_2', price: 5500, rw: { gem: 20000, ruby: 10, pearl: 200 } },
+  { id: 'evo_pack_3', price: 11000, rw: { gem: 45000, ruby: 20, pearl: 400 } },
+  { id: 'evo_pack_4', price: 22000, rw: { gem: 100000, ruby: 35, pearl: 800 } },
+  { id: 'evo_pack_5', price: 33000, rw: { gem: 160000, ruby: 50, pearl: 1200 } },
+]
+const EVO_PACK_HOURS = 72
+const GEM_PACKS = [   // 다이아 묶음 — 상품마다 첫 구매 2배
+  { id: 'gem_1', amt: 3000, price: 1200 }, { id: 'gem_2', amt: 15000, price: 5500 }, { id: 'gem_3', amt: 33000, price: 11000 },
+  { id: 'gem_4', amt: 110000, price: 33000 }, { id: 'gem_5', amt: 200000, price: 55000 }, { id: 'gem_6', amt: 450000, price: 110000 },
+]
+const RUBY_PACKS = [{ id: 'ruby_1', amt: 3, price: 1200 }, { id: 'ruby_2', amt: 15, price: 5500 }, { id: 'ruby_3', amt: 33, price: 11000 }]
+const PASS_LVS = Array.from({ length: 30 }, (_, k) => (k + 1) * 10)   // 성장 패스 칸: 영웅 레벨 10, 20, … 300
+const PASS_FREE = { gem: 300 }, PASS_PAID = { gem: 1000, ruby: 1, pearl: 20 }
+const shopInit = () => ({ noAds: false, starter: false, pass: false, passF: {}, passP: {}, evoBuy: {}, evoOffer: null, first: {} })
+const RW_IC = { gem: '/ui/gem.webp', ruby: '/ui/ruby.webp', pearl: '/ui/pearl.webp' }
+const RW_NAME = { gem: '다이아', ruby: '루비', pearl: '진주' }
+const fmtWon = p => '₩' + Number(p).toLocaleString('ko-KR')
+const fmtN = v => Number(v).toLocaleString('ko-KR')
 const invKey = (cat, i) => `${cat}:${i}`
 // ── 장비 능력치 (2026-10-21 구조 확정, 수치는 마지막 곡선 단계에서 조정) ──
 // 등급 기본값: 장비 번호마다 ×GEAR_STEP (1번 +100% → 30번 약 +3만%) — 표시는 크지만 몹 체력도 지수라 실제 세기는 곡선으로 맞춘다
@@ -1253,10 +1280,10 @@ function loadSave() {
       mats: Array.isArray(s.mats) ? s.mats : [0, 0, 0, 0, 0], enh: s.enh && typeof s.enh === 'object' ? s.enh : {},
       ruby: typeof s.ruby === 'number' ? s.ruby : 0, advStage: s.advStage && typeof s.advStage === 'object' ? s.advStage : {},   // 시작 루비 0(2026-10-23 확정)
       pearl: typeof s.pearl === 'number' ? s.pearl : 0, quest: s.quest && typeof s.quest === 'object' && s.quest.ev ? questMig(s.quest) : questInit(),
-      nickReg: typeof s.nickReg === 'string' ? s.nickReg : '', uid: typeof s.uid === 'string' ? s.uid : null, tut: typeof s.tut === 'number' ? s.tut : 0,   // 등록된(중복 확인 끝난) 닉네임, 이 세이브의 구글 계정
+      nickReg: typeof s.nickReg === 'string' ? s.nickReg : '', uid: typeof s.uid === 'string' ? s.uid : null, tut: typeof s.tut === 'number' ? s.tut : 0, shop: s.shop && typeof s.shop === 'object' ? { ...shopInit(), ...s.shop } : shopInit(),   // shop: 유료 상품 구매 기록(2026-11-23) / 등록된(중복 확인 끝난) 닉네임, 이 세이브의 구글 계정
     }
   } catch (e) {}
-  return { meat: 0, wave: 1, lv: statInit(), evo: 0, hlv: 1, hexp: 0, sp: 0, skill: statInit(), skillSets: emptySets(), activeSet: 0, alliesOn: {}, allyEvo: { hunter: 1, shaman: 1, healer: 1, giant: 1 }, allyLv: { hunter: 1, shaman: 1, healer: 1, giant: 1 }, gem: 0, inv: {}, best: 1, ts: null, gearEq: { 무기: null, 방어구: null, 유물: null }, nick: 'Slayer_' + Math.floor(Math.random() * 9000000 + 1000000), mats: [0, 0, 0, 0, 0], enh: {}, ruby: 0, killRate: 0, advStage: {}, pearl: 0, evStage: {}, evDay: { day: '', n: {} }, gachaLv: { 무기: 1, 방어구: 1, 유물: 1 }, gachaCnt: { 무기: 0, 방어구: 0, 유물: 0 }, gachaRw: {}, skCard: {}, skEnh: {}, quest: questInit(), nickReg: '', uid: null, tut: 0 }
+  return { shop: shopInit(), meat: 0, wave: 1, lv: statInit(), evo: 0, hlv: 1, hexp: 0, sp: 0, skill: statInit(), skillSets: emptySets(), activeSet: 0, alliesOn: {}, allyEvo: { hunter: 1, shaman: 1, healer: 1, giant: 1 }, allyLv: { hunter: 1, shaman: 1, healer: 1, giant: 1 }, gem: 0, inv: {}, best: 1, ts: null, gearEq: { 무기: null, 방어구: null, 유물: null }, nick: 'Slayer_' + Math.floor(Math.random() * 9000000 + 1000000), mats: [0, 0, 0, 0, 0], enh: {}, ruby: 0, killRate: 0, advStage: {}, pearl: 0, evStage: {}, evDay: { day: '', n: {} }, gachaLv: { 무기: 1, 방어구: 1, 유물: 1 }, gachaCnt: { 무기: 0, 방어구: 0, 유물: 0 }, gachaRw: {}, skCard: {}, skEnh: {}, quest: questInit(), nickReg: '', uid: null, tut: 0 }
 }
 // 큰 숫자: 만(10^4)부터 4자리마다 한 단위, 무량대수(10^68)를 넘으면 지수 표기
 const NUM_UNITS = ['', '만', '억', '조', '경', '해', '자', '양', '구', '간', '정', '재', '극', '항하사', '아승기', '나유타', '불가사의', '무량대수']
@@ -1277,6 +1304,12 @@ export default function App() {
   const init = useRef(loadSave()).current
   const [crashed, setCrashed] = useState(false)       // 게임 루프 오류가 계속되면 안내 화면(Crash.jsx)
   const [tut, setTut] = useState(init.tut || 0)       // 튜토리얼 본 적 있음(세이브·클라우드에 남는다)
+  const [shopSt, setShopSt] = useState(init.shop || shopInit())   // 유료 상품 구매 기록(광고 제거·스타터·패스·진화 패키지·첫 구매 2배)
+  const [sfTab, setSfTab] = useState('패키지')        // 상점 진열대 탭: 패키지 / 다이아 / 루비
+  const [sfBuy, setSfBuy] = useState(null)            // 구매 창: 상품 id
+  const [sfMsg, setSfMsg] = useState('')              // 구매 창 아래 안내
+  const [passOpen, setPassOpen] = useState(false)     // 성장 패스 창
+  const [, setSfTick] = useState(0)                   // 진화 패키지 남은 시간 표시용 1초 갱신
   const [tutStep, setTutStep] = useState(-1)          // 튜토리얼 지금 단계(-1 = 닫힘)
   const [tutRect, setTutRect] = useState(null)        // 강조할 칸 위치(게임 화면 좌표)
 
@@ -1674,10 +1707,10 @@ export default function App() {
   const writeSave = () => {
     if (cloudBusy.current) return
     if (SRV_TIME && !syncOk.current) return          // 로그인 판: 클라우드와 맞추기(서버 시각 포함) 전에는 안 쓴다 — 켜기만 하고 못 들어간 경우 저장 시각이 앞당겨지지 않게
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ meat, wave, lv, evo, hlv, hexp, sp, skill, skillSets, activeSet, gem, inv, best, alliesOn, allyEvo, allyLv, gearEq, nick, mats, enh, ruby, advStage, pearl, evStage, evDay, gachaLv, gachaCnt, gachaRw, skCard, skEnh, quest, nickReg, tut, uid: uidRef.current, killRate: killRate.current, ts: nowS() }))
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ meat, wave, lv, evo, hlv, hexp, sp, skill, skillSets, activeSet, gem, inv, best, alliesOn, allyEvo, allyLv, gearEq, nick, mats, enh, ruby, advStage, pearl, evStage, evDay, gachaLv, gachaCnt, gachaRw, skCard, skEnh, quest, nickReg, tut, shop: shopSt, uid: uidRef.current, killRate: killRate.current, ts: nowS() }))
   }
   const writeSaveRef = useRef(null); writeSaveRef.current = writeSave
-  useEffect(() => { writeSave() }, [meat, wave, lv, evo, hlv, hexp, sp, skill, skillSets, activeSet, gem, inv, best, alliesOn, allyEvo, allyLv, gearEq, nick, mats, enh, ruby, advStage, pearl, evStage, evDay, gachaLv, gachaCnt, gachaRw, skCard, skEnh, quest, nickReg, tut])
+  useEffect(() => { writeSave() }, [meat, wave, lv, evo, hlv, hexp, sp, skill, skillSets, activeSet, gem, inv, best, alliesOn, allyEvo, allyLv, gearEq, nick, mats, enh, ruby, advStage, pearl, evStage, evDay, gachaLv, gachaCnt, gachaRw, skCard, skEnh, quest, nickReg, tut, shopSt])
 
   // 진화 시 현재 단계가 아닌 장착 스킬 자동 해제 — 패시브는 단계 공용이라 유지(예전엔 stage -1이라 불러올 때마다 빠졌음)
   useEffect(() => {
@@ -3142,6 +3175,30 @@ export default function App() {
     const done = item.max != null && aLv >= item.max                          // 상한까지 다 받으면 완료
     return { cur: Math.min(cur, goal), goal, lv: aLv, claimed: done, canClaim: !done && cur >= goal }
   }
+  // ── 유료 상품 ──
+  function grantRw(rw) { if (rw.gem) setGem(g => g + rw.gem); if (rw.ruby) setRuby(r => r + rw.ruby); if (rw.pearl) setPearl(v => v + rw.pearl) }
+  function grantProduct(id) {   // 결제가 끝난 뒤 지급(나중에 앱 결제 완료 콜백에서 이걸 부른다)
+    if (id === 'remove_ads') setShopSt(s => ({ ...s, noAds: true }))
+    else if (id === 'starter_pack') { if (shopSt.starter) return; grantRw(SHOP_PACKS.starter_pack.rw); setShopSt(s => ({ ...s, starter: true })) }
+    else if (id === 'growth_pass_1') setShopSt(s => ({ ...s, pass: true }))
+    else if (id.startsWith('evo_pack_')) { const k = +id.slice(9); if (shopSt.evoBuy[k]) return; grantRw(EVO_PACKS[k].rw); setShopSt(s => ({ ...s, evoBuy: { ...s.evoBuy, [k]: true } })) }
+    else if (id.startsWith('gem_')) { const pk = GEM_PACKS.find(x => x.id === id); grantRw({ gem: pk.amt * (shopSt.first[id] ? 1 : 2) }); setShopSt(s => ({ ...s, first: { ...s.first, [id]: true } })) }
+    else if (id.startsWith('ruby_')) { const pk = RUBY_PACKS.find(x => x.id === id); grantRw({ ruby: pk.amt }) }
+    sfx('chest')
+  }
+  function buyProduct(id) {
+    if (uiEdit) return
+    if (DEV) { grantProduct(id); setSfMsg(T('(개발자 모드) 시험으로 지급했습니다.')); return }
+    sfx('error'); setSfMsg(T('결제는 앱 버전에서 열립니다.'))
+  }
+  function passClaim(lv, paid) {
+    if (uiEdit || hlv < lv) return
+    if (paid ? (!shopSt.pass || shopSt.passP[lv]) : shopSt.passF[lv]) return
+    grantRw(paid ? PASS_PAID : PASS_FREE); sfx('reward')
+    setShopSt(s => paid ? { ...s, passP: { ...s.passP, [lv]: true } } : { ...s, passF: { ...s.passF, [lv]: true } })
+  }
+  const evoOfferOn = !!(shopSt.evoOffer && !shopSt.evoBuy[shopSt.evoOffer.s] && nowS() < shopSt.evoOffer.until)
+  useEffect(() => { if (nav !== '상점' || !evoOfferOn) return; const iv = setInterval(() => setSfTick(t => t + 1), 1000); return () => clearInterval(iv) }, [nav, evoOfferOn])
   function qClaim(tab, i) {
     if (uiEdit) return
     const item = QUEST_LIST[tab][i]
@@ -3624,6 +3681,7 @@ export default function App() {
     if (hlv < (EVOS[evo + 1].lv || 0)) { sfx('error'); return }    // 히어로 레벨만 본다(고기 소모 없음). 스킬은 레벨 따라 자동 해금
     setEvo(v => v + 1)
     sfx('evolve')
+    { const ns = evo + 1; if (EVO_PACKS[ns]) setShopSt(s => (s.evoBuy[ns] ? s : { ...s, evoOffer: { s: ns, until: nowS() + EVO_PACK_HOURS * 3600e3 } })) }
     qEv('evolve')
   }
   function retry() {
@@ -4115,6 +4173,66 @@ export default function App() {
         )
       })()}
 
+      {sfBuy && (() => {
+        const id = sfBuy
+        let title = '', rw = null, lines = null, note = '', price = 0, done = false, ic = null
+        if (id === 'remove_ads') { title = T('광고 제거'); price = SHOP_PACKS.remove_ads.price; done = shopSt.noAds; note = T('영구'); lines = [T('피버타임 버프를 광고 없이 바로 켜요'), T('광고 뽑기(10회)를 광고 없이 바로 해요'), T('오프라인 추가 보상(+50%)을 광고 없이 바로 받아요')] }
+        else if (id === 'starter_pack') { title = T('스타터 패키지'); rw = SHOP_PACKS.starter_pack.rw; price = SHOP_PACKS.starter_pack.price; done = shopSt.starter; note = T('계정당 1번'); ic = '/ui/giftbox.webp' }
+        else if (id.startsWith('evo_pack_')) { const k = +id.slice(9); title = TF('{0}차 진화 기념', k); rw = EVO_PACKS[k].rw; price = EVO_PACKS[k].price; done = !!shopSt.evoBuy[k]; note = TF('진화 직후 {0}시간 한정 · 1번', EVO_PACK_HOURS); ic = '/ui/treasure.webp' }
+        else if (id.startsWith('gem_')) { const pk = GEM_PACKS.find(x => x.id === id); const dbl = !shopSt.first[id]; title = TF('다이아 {0}', fmtN(pk.amt)); rw = { gem: pk.amt * (dbl ? 2 : 1) }; price = pk.price; note = dbl ? TF('첫 구매 2배 (원래 {0})', fmtN(pk.amt)) : '' }
+        else if (id.startsWith('ruby_')) { const pk = RUBY_PACKS.find(x => x.id === id); title = TF('루비 {0}', fmtN(pk.amt)); rw = { ruby: pk.amt }; price = pk.price }
+        return (
+          <div style={st.evpOverlay} onClick={() => { if (!uiEdit) { setSfBuy(null); setSfMsg('') } }}>
+            <div data-edit="sfbuy" style={st.sfBuyWin} onClick={e => e.stopPropagation()}>
+              <div data-edit="sfbuyt" style={st.sfBuyTitle}>{title}</div>
+              {ic ? <img src={ic} alt="" style={st.sfBuyIc} /> : id === 'remove_ads' ? <span style={{ ...st.sfNoAd, alignSelf: 'center', width: 64, height: 64, fontSize: 22 }}>AD</span> : null}
+              <div style={st.sfBuyList}>
+                {rw && Object.entries(rw).map(([k, v]) => (
+                  <div key={k} style={st.sfBuyRow}><img src={RW_IC[k]} alt="" style={st.sfBuyRowIc} /><span>{T(RW_NAME[k])}</span><span style={st.sfBuyRowV}>{fmtN(v)}</span></div>
+                ))}
+                {lines && lines.map((l, k) => <div key={k} style={st.sfBuyRow}><span>· {l}</span></div>)}
+              </div>
+              {note ? <div style={st.sfBuyNote}>{note}</div> : null}
+              <button data-edit="sfbuybtn" style={{ ...st.sfBuyBtn, ...(done ? st.sfPriceDone : null) }} onClick={() => { if (!done) buyProduct(id) }}>{done ? T('구매 완료') : `${T('구매')} ${fmtWon(price)}`}</button>
+              {sfMsg ? <div style={st.sfBuyMsg}>{sfMsg}</div> : null}
+              <button data-edit="sfbuycl" style={st.sfBuyClose} onClick={() => { setSfBuy(null); setSfMsg('') }}>{T('닫기')}</button>
+            </div>
+          </div>
+        )
+      })()}
+      {passOpen && (
+        <div style={st.evpOverlay} onClick={() => { if (!uiEdit) { setPassOpen(false); setSfMsg('') } }}>
+          <div data-edit="sfpass" style={st.sfPassWin} onClick={e => e.stopPropagation()}>
+            <div style={st.sfBuyTitle}>{T('성장 패스')}</div>
+            {shopSt.pass
+              ? <div style={st.sfBuyNote}>{T('패스 구매 완료')}</div>
+              : <>
+                  <div style={st.sfBuyNote}>{T('유료 보상은 패스를 사면 받을 수 있어요.')}</div>
+                  <button data-edit="sfbuybtn" style={st.sfBuyBtn} onClick={() => buyProduct('growth_pass_1')}>{`${T('패스 구매')} ${fmtWon(SHOP_PACKS.growth_pass_1.price)}`}</button>
+                  {sfMsg ? <div style={st.sfBuyMsg}>{sfMsg}</div> : null}
+                </>}
+            <div style={st.sfPassHead}><span style={{ flex: '0 0 22%' }}>{T('영웅 레벨')}</span><span style={{ flex: 1 }}>{T('무료')}</span><span style={{ flex: 1.6 }}>{T('유료')}</span></div>
+            <div style={st.sfPassList}>
+              {PASS_LVS.map(lv => {
+                const reach = hlv >= lv, fGot = !!shopSt.passF[lv], pGot = !!shopSt.passP[lv]
+                const btn = (got, can, lock, paid) => (
+                  <button data-edit="sfpbtn" style={{ ...st.sfPBtn, ...(got ? st.sfPBtnGot : can ? null : st.sfPBtnOff) }} onClick={() => passClaim(lv, paid)}>
+                    {got ? T('받음') : lock ? T('잠김') : reach ? T('받기') : `Lv.${lv}`}
+                  </button>
+                )
+                return (
+                  <div key={lv} style={{ ...st.sfPassRow, ...(reach ? null : { opacity: 0.72 }) }}>
+                    <span style={{ flex: '0 0 22%', fontWeight: 800, color: reach ? '#ffd36a' : '#a8946e' }}>Lv.{lv}</span>
+                    <span style={st.sfPassCell}><span style={st.sfPassChips}>{Object.entries(PASS_FREE).map(([k, v]) => <span key={k} style={st.sfChip}><img src={RW_IC[k]} alt="" style={st.sfChipIc} />{fmtN(v)}</span>)}</span>{btn(fGot, reach && !fGot, false, false)}</span>
+                    <span style={{ ...st.sfPassCell, flex: 1.6 }}><span style={st.sfPassChips}>{Object.entries(PASS_PAID).map(([k, v]) => <span key={k} style={st.sfChip}><img src={RW_IC[k]} alt="" style={st.sfChipIc} />{fmtN(v)}</span>)}</span>{btn(pGot, reach && shopSt.pass && !pGot, !shopSt.pass, true)}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <button data-edit="sfpcl" style={st.sfBuyClose} onClick={() => { setPassOpen(false); setSfMsg('') }}>{T('닫기')}</button>
+          </div>
+        </div>
+      )}
       {probOpen && (
         <div style={st.evpOverlay} onClick={() => { if (!uiEdit) setProbOpen(false) }}>
           <div data-edit="probwin" style={st.probWin} onClick={e => e.stopPropagation()}>
@@ -4348,7 +4466,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <div ref={wrapRef} style={{ ...st.canvasWrap, height: Math.round(BASE_H * 0.42) + (view.h - BASE_H), ...(nav === '모험' ? { display: 'none' } : {}) }}>
+      <div ref={wrapRef} style={{ ...st.canvasWrap, height: Math.round(BASE_H * 0.42) + (view.h - BASE_H), ...(nav === '모험' || nav === '상점' ? { display: 'none' } : {}) }}>
         <canvas ref={canvasRef} />
         <button data-edit="quest" style={st.questBtn} onClick={() => { if (!uiEdit) setQuestOpen(true) }}><img src="/ui/quest.webp" alt="" style={st.iconImg} /></button>
         <button data-edit="evbtn" style={st.evBtn} onClick={() => { if (!uiEdit) setEvOpen(true) }}>
@@ -4405,14 +4523,76 @@ export default function App() {
         )}
       </div>
 
-      {(offData || tutChestNow) && !offOpen && nav !== '모험' && canvasBox.h > 0 && (
+      {nav === '상점' && (() => {
+        const hms = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
+        const rwChips = rw => (
+          <span style={st.sfChips}>{Object.entries(rw).map(([k, v]) => <span key={k} style={st.sfChip}><img src={RW_IC[k]} alt="" style={st.sfChipIc} />{fmtN(v)}</span>)}</span>
+        )
+        const eo = shopSt.evoOffer, ep = eo && EVO_PACKS[eo.s]
+        const cards = [
+          { id: 'remove_ads', icon: <span style={st.sfNoAd}>AD</span>, title: T('광고 제거'), desc: T('광고 없이 보상 바로'), note: T('영구'), done: shopSt.noAds, price: SHOP_PACKS.remove_ads.price },
+          { id: 'starter_pack', icon: <img src="/ui/giftbox.webp" alt="" style={st.sfCImgEl} />, title: T('스타터 패키지'), desc: rwChips(SHOP_PACKS.starter_pack.rw), note: T('계정당 1번'), done: shopSt.starter, price: SHOP_PACKS.starter_pack.price },
+          { id: 'growth_pass_1', icon: <img src="/ui/skillcard.webp" alt="" style={st.sfCImgEl} />, title: T('성장 패스'), desc: T('영웅 Lv.10~300 보상'), note: shopSt.pass ? T('구매 완료') : T('유료 보상 해금'), done: false, price: SHOP_PACKS.growth_pass_1.price, pass: true, btn: shopSt.pass ? T('보상 받기') : null },
+          evoOfferOn
+            ? { id: ep.id, icon: <img src="/ui/treasure.webp" alt="" style={st.sfCImgEl} />, title: TF('{0}차 진화 기념', eo.s), desc: rwChips(ep.rw), note: TF('남은 시간 {0}', hms(eo.until - nowS())), done: false, price: ep.price, hot: true }
+            : { id: null, icon: <img src="/ui/treasure.webp" alt="" style={{ ...st.sfCImgEl, filter: 'grayscale(1) brightness(0.6)' }} />, title: T('진화 기념 패키지'), desc: T('진화하면 72시간 동안 열려요'), note: '', done: false, locked: true },
+        ]
+        const base = GEM_PACKS[0].amt / GEM_PACKS[0].price
+        return (
+          <div data-edit="sfbg" style={{ ...st.sfFront, height: Math.round(BASE_H * 0.42) + (view.h - BASE_H) }}>
+            <img src="/ui/shop_bg.webp" alt="" style={st.sfBgImg} draggable={false} />
+            <div style={st.sfDim} />
+            <div style={st.sfTabs}>
+              {['패키지', '다이아', '루비'].map(t => (
+                <button key={t} data-edit="sftab" style={{ ...st.sfTab, ...(sfTab === t ? st.sfTabOn : null) }} onClick={() => { if (!uiEdit) setSfTab(t) }}>{T(t)}</button>
+              ))}
+            </div>
+            {sfTab === '패키지' ? (
+              <div style={st.sfPackGrid}>
+                {cards.map((c, k) => (
+                  <div key={k} data-edit="sfcard" style={{ ...st.sfCard, ...(c.locked ? st.sfCardLocked : null), ...(c.hot ? st.sfCardHot : null) }}
+                    onClick={() => { if (uiEdit || c.locked) return; setSfMsg(''); if (c.pass) setPassOpen(true); else setSfBuy(c.id) }}>
+                    <div data-edit="sfcimg" style={st.sfCImg}>{c.icon}</div>
+                    <div data-edit="sfctit" style={st.sfCTit}>{c.title}</div>
+                    <div data-edit="sfcdesc" style={st.sfCDesc}>{c.desc}</div>
+                    {c.note ? <div style={{ ...st.sfCNote, ...(c.hot ? { color: '#ffb35a' } : null) }}>{c.note}</div> : null}
+                    {!c.locked && (
+                      <button data-edit="sfprice" style={{ ...st.sfPrice, ...(c.done ? st.sfPriceDone : null) }}
+                        onClick={e => { e.stopPropagation(); if (uiEdit) return; setSfMsg(''); if (c.pass) setPassOpen(true); else setSfBuy(c.id) }}>{c.done ? T('구매 완료') : c.btn || fmtWon(c.price)}</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={st.sfGemGrid}>
+                {(sfTab === '다이아' ? GEM_PACKS : RUBY_PACKS).map((pk, k, arr) => {
+                  const isGem = sfTab === '다이아', ic = isGem ? '/ui/gem.webp' : '/ui/ruby.webp'
+                  const n = k < 2 ? 1 : k < 4 ? 2 : 3                                   // 큰 묶음일수록 그림 개수를 늘림
+                  const bonus = isGem ? Math.round(((pk.amt / pk.price) / base - 1) * 100) : Math.round(((pk.amt / pk.price) / (arr[0].amt / arr[0].price) - 1) * 100)
+                  const badge = isGem && !shopSt.first[pk.id] ? T('첫 구매 2배') : bonus >= 1 ? `+${bonus}%` : ''
+                  return (
+                    <div key={pk.id} data-edit="sfgem" style={st.sfGem} onClick={() => { if (uiEdit) return; setSfMsg(''); setSfBuy(pk.id) }}>
+                      {badge ? <span data-edit="sfgbadge" style={{ ...st.sfGBadge, ...(isGem && !shopSt.first[pk.id] ? st.sfGBadgeHot : null) }}>{badge}</span> : null}
+                      <div data-edit="sfgimg" style={st.sfGImg}>{Array.from({ length: n }, (_, j) => <img key={j} src={ic} alt="" style={{ ...st.sfGImgEl, marginLeft: j ? 'calc(var(--pd-sfgimgsz) * -0.45)' : 0 }} />)}</div>
+                      <div data-edit="sfgamt" style={st.sfGAmt}>{fmtN(pk.amt)}</div>
+                      <button data-edit="sfgprice" style={st.sfGPrice} onClick={e => { e.stopPropagation(); if (uiEdit) return; setSfMsg(''); setSfBuy(pk.id) }}>{fmtWon(pk.price)}</button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
+      {(offData || tutChestNow) && !offOpen && nav !== '모험' && nav !== '상점' && canvasBox.h > 0 && (
         <button data-edit="treasure" style={{ ...st.treasureBtn, top: canvasBox.top + canvasBox.h - 47, bottom: 'auto' }} onClick={() => { if (!uiEdit) setOffOpen(true) }}>
           <img src="/ui/treasure.webp" alt="" style={st.treasureImg} />
           <span style={st.treasureDot} />
         </button>
       )}
 
-      {nav !== '모험' && canvasBox.h > 0 && (
+      {nav !== '모험' && nav !== '상점' && canvasBox.h > 0 && (
         <div style={{ ...st.skqWrap, top: canvasBox.top + canvasBox.h - 74 }}>
           <div
             data-edit="skqbar" className="pd-hscroll" style={st.skqSlots}
@@ -5223,7 +5403,7 @@ export default function App() {
             const g = EDIT_GROUPS[editSel]; if (!g) return null
             const nudge = (k, d, lo, hi) => { setUiCfg(c => ({ ...c, [k]: Math.min(hi, Math.max(lo, Math.round((c[k] + d) * 2) / 2)) })); localStorage.setItem('paleoUiTs', String(Date.now())) }
             const nbtn = { width: 26, height: 26, flexShrink: 0, borderRadius: 6, border: '1px solid #5a4028', background: '#2c2013', color: GOLD, fontSize: 14, lineHeight: 1, padding: 0 }
-            const rng = k => k.startsWith('prob') ? (k.endsWith('fz') ? 40 : (k === 'probww' || k === 'probwh') ? 600 : 300) : (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
+            const rng = k => k.startsWith('sf') ? (k.endsWith('fz') ? 40 : k.endsWith('sz') ? 200 : k === 'sfdim' ? 100 : (k === 'sfpassh') ? 700 : 420) : k.startsWith('prob') ? (k.endsWith('fz') ? 40 : (k === 'probww' || k === 'probwh') ? 600 : 300) : (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
             const rmin = k => k === 'equipcols' ? 3 : 0
             return <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -5674,6 +5854,25 @@ Object.assign(EDIT_GROUPS, {
   shoptab: { label: '상점 탭', size: ['shoptabw', 'shoptabh', 'shoptabfz'], pos: 'shoptab' },
   shopad: { label: '광고 뽑기 버튼', size: ['shopadw', 'shopadh'], pos: 'shopad' },
   shopadt: { label: '광고 버튼 글씨', size: ['shopadfz'], pos: 'shopadt' },
+  sfbg: { label: '상점 배경', size: ['sfdim'], pos: 'sfbg' },
+  sftab: { label: '상점 진열대 탭', size: ['sftabw', 'sftabh', 'sftabfz'], pos: 'sftab' },
+  sfcard: { label: '패키지 카드', size: ['sfcardw', 'sfcardh'], pos: 'sfcard' },
+  sfcimg: { label: '패키지 그림', size: ['sfcimgsz'], pos: 'sfcimg' },
+  sfctit: { label: '패키지 이름', size: ['sfctitfz'], pos: 'sfctit' },
+  sfcdesc: { label: '패키지 설명', size: ['sfcdescfz'], pos: 'sfcdesc' },
+  sfprice: { label: '패키지 가격 버튼', size: ['sfpricew', 'sfpriceh', 'sfpricefz'], pos: 'sfprice' },
+  sfgem: { label: '재화 카드', size: ['sfgemw', 'sfgemh'], pos: 'sfgem' },
+  sfgimg: { label: '재화 그림', size: ['sfgimgsz'], pos: 'sfgimg' },
+  sfgamt: { label: '재화 수량', size: ['sfgamtfz'], pos: 'sfgamt' },
+  sfgbadge: { label: '재화 보너스 표시', size: ['sfgbadgefz'], pos: 'sfgbadge' },
+  sfgprice: { label: '재화 가격 버튼', size: ['sfgpricew', 'sfgpriceh', 'sfgpricefz'], pos: 'sfgprice' },
+  sfbuy: { label: '구매 창', size: ['sfbuyw', 'sfbuyfz'], pos: 'sfbuy' },
+  sfbuyt: { label: '구매 창 제목', size: ['sfbuytfz'], pos: 'sfbuyt' },
+  sfbuybtn: { label: '구매 버튼', size: ['sfbuybtnw', 'sfbuybtnh', 'sfbuybtnfz'], pos: 'sfbuybtn' },
+  sfbuycl: { label: '구매 창 닫기', size: ['sfbuyclw', 'sfbuyclh', 'sfbuyclfz'], pos: 'sfbuycl' },
+  sfpass: { label: '성장 패스 창', size: ['sfpassw', 'sfpassh', 'sfpassfz'], pos: 'sfpass' },
+  sfpbtn: { label: '패스 받기 버튼', size: ['sfpbtnw', 'sfpbtnh', 'sfpbtnfz'], pos: 'sfpbtn' },
+  sfpcl: { label: '성장 패스 창 닫기', size: ['sfpclw', 'sfpclh', 'sfpclfz'], pos: 'sfpcl' },
   probbtn: { label: '확률 정보 버튼', size: ['probbw', 'probbh', 'probbfz'], pos: 'probbtn' },
   probwin: { label: '확률 정보 창', size: ['probww', 'probwh', 'probfz'], pos: 'probwin' },
   probtitle: { label: '확률 창 제목', size: ['probtfz'], pos: 'probtitle' },
@@ -5779,6 +5978,7 @@ Object.assign(UI_LABELS, {
   shoptabw: '탭 너비', shoptabh: '탭 높이', shoptabfz: '글씨 크기',
   shopadt: '글씨 크기', shopic0w: '아이콘 가로',
   shopadw: '버튼 너비', shopadh: '버튼 높이', shopadfz: '글씨 크기',
+  sfdim: '어둡게(%)', sftabw: '탭 너비', sftabh: '탭 높이', sftabfz: '글씨 크기', sfcardw: '카드 너비', sfcardh: '카드 높이', sfcimgsz: '그림 크기', sfctitfz: '글씨 크기', sfcdescfz: '글씨 크기', sfpricew: '버튼 너비', sfpriceh: '버튼 높이', sfpricefz: '글씨 크기', sfgemw: '카드 너비', sfgemh: '카드 높이', sfgimgsz: '그림 크기', sfgamtfz: '글씨 크기', sfgbadgefz: '글씨 크기', sfgpricew: '버튼 너비', sfgpriceh: '버튼 높이', sfgpricefz: '글씨 크기', sfbuyw: '창 너비', sfbuyfz: '글씨 크기', sfbuytfz: '글씨 크기', sfbuybtnw: '버튼 너비', sfbuybtnh: '버튼 높이', sfbuybtnfz: '글씨 크기', sfbuyclw: '버튼 너비', sfbuyclh: '버튼 높이', sfbuyclfz: '글씨 크기', sfpassw: '창 너비', sfpassh: '창 높이', sfpassfz: '글씨 크기', sfpbtnw: '버튼 너비', sfpbtnh: '버튼 높이', sfpbtnfz: '글씨 크기', sfpclw: '버튼 너비', sfpclh: '버튼 높이', sfpclfz: '글씨 크기',
   probbw: '버튼 너비', probbh: '버튼 높이', probbfz: '글씨 크기', probww: '창 너비', probwh: '창 높이', probfz: '표 글자', probtfz: '글자 크기',
   problvw: '칸 너비', problvh: '칸 높이', problvfz: '글씨 크기', probclw: '버튼 너비', probclh: '버튼 높이', probclfz: '글씨 크기',
   cardww: '창 너비', cardwh: '창 높이', cardgap: '카드 간격', cardtfz: '글자 크기',
@@ -5816,7 +6016,7 @@ ${['tutwin', 'tutface', 'tutskip'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${
 --pd-nav-x:${c.navX}px;--pd-nav-y:${c.navY}px;--pd-cost-x:${c.costX}px;--pd-cost-y:${c.costY}px;
 --pd-pill-x:${c.pillX}px;--pd-pill-y:${c.pillY}px;--pd-icon-x:${c.iconX}px;--pd-icon-y:${c.iconY}px;
 ${[0, 1, 2, 3, 4, 5].map(i => `--pd-evoimg${i}:${c['evoimg' + i]}px;--pd-evoimg${i}-x:${c['evoimg' + i + 'X']}px;--pd-evoimg${i}-y:${c['evoimg' + i + 'Y']}px;`).join('')}--pd-slotfz:${c.slotfz}px;
---pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-probbw:${c.probbw}px;--pd-probbh:${c.probbh}px;--pd-probbfz:${c.probbfz}px;--pd-probww:${c.probww}px;--pd-probwh:${c.probwh}px;--pd-probfz:${c.probfz}px;--pd-probtfz:${c.probtfz}px;--pd-problvw:${c.problvw}px;--pd-problvh:${c.problvh}px;--pd-problvfz:${c.problvfz}px;--pd-probclw:${c.probclw}px;--pd-probclh:${c.probclh}px;--pd-probclfz:${c.probclfz}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
+--pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-sfdim:${c.sfdim};--pd-sftabw:${c.sftabw}px;--pd-sftabh:${c.sftabh}px;--pd-sftabfz:${c.sftabfz}px;--pd-sfcardw:${c.sfcardw}px;--pd-sfcardh:${c.sfcardh}px;--pd-sfcimgsz:${c.sfcimgsz}px;--pd-sfctitfz:${c.sfctitfz}px;--pd-sfcdescfz:${c.sfcdescfz}px;--pd-sfpricew:${c.sfpricew}px;--pd-sfpriceh:${c.sfpriceh}px;--pd-sfpricefz:${c.sfpricefz}px;--pd-sfgemw:${c.sfgemw}px;--pd-sfgemh:${c.sfgemh}px;--pd-sfgimgsz:${c.sfgimgsz}px;--pd-sfgamtfz:${c.sfgamtfz}px;--pd-sfgbadgefz:${c.sfgbadgefz}px;--pd-sfgpricew:${c.sfgpricew}px;--pd-sfgpriceh:${c.sfgpriceh}px;--pd-sfgpricefz:${c.sfgpricefz}px;--pd-sfbuyw:${c.sfbuyw}px;--pd-sfbuyfz:${c.sfbuyfz}px;--pd-sfbuytfz:${c.sfbuytfz}px;--pd-sfbuybtnw:${c.sfbuybtnw}px;--pd-sfbuybtnh:${c.sfbuybtnh}px;--pd-sfbuybtnfz:${c.sfbuybtnfz}px;--pd-sfbuyclw:${c.sfbuyclw}px;--pd-sfbuyclh:${c.sfbuyclh}px;--pd-sfbuyclfz:${c.sfbuyclfz}px;--pd-sfpassw:${c.sfpassw}px;--pd-sfpassh:${c.sfpassh}px;--pd-sfpassfz:${c.sfpassfz}px;--pd-sfpbtnw:${c.sfpbtnw}px;--pd-sfpbtnh:${c.sfpbtnh}px;--pd-sfpbtnfz:${c.sfpbtnfz}px;--pd-sfpclw:${c.sfpclw}px;--pd-sfpclh:${c.sfpclh}px;--pd-sfpclfz:${c.sfpclfz}px;--pd-probbw:${c.probbw}px;--pd-probbh:${c.probbh}px;--pd-probbfz:${c.probbfz}px;--pd-probww:${c.probww}px;--pd-probwh:${c.probwh}px;--pd-probfz:${c.probfz}px;--pd-probtfz:${c.probtfz}px;--pd-problvw:${c.problvw}px;--pd-problvh:${c.problvh}px;--pd-problvfz:${c.problvfz}px;--pd-probclw:${c.probclw}px;--pd-probclh:${c.probclh}px;--pd-probclfz:${c.probclfz}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
 ${DINO_KEYS.map(k => `--pd-advico${k}w:${c['advico' + k + 'w']}px;--pd-advico${k}h:${c['advico' + k + 'h']}px;--pd-advico${k}-x:${c['advico' + k + 'X']}px;--pd-advico${k}-y:${c['advico' + k + 'Y']}px;`).join('')}
 --pd-catfz:${c.catfz}px;--pd-spbarfz:${c.spbarfz}px;--pd-equipimg:${c.equipimg}%;--pd-equiptier:${c.equiptier}px;
 --pd-panel-x:${c.panelX}px;--pd-panel-y:${c.panelY}px;--pd-row-x:${c.rowX}px;--pd-row-y:${c.rowY}px;
@@ -5843,7 +6043,7 @@ ${['eqtier', 'eqimg', 'shoprow', 'shopic', 'shopt', 'shopsub', 'shopb', 'shopbt'
 --pd-hp-x:${c.hpX}px;--pd-hp-y:${c.hpY}px;--pd-boss-x:${c.bossX}px;--pd-boss-y:${c.bossY}px;--pd-clear-x:${c.clearX}px;--pd-clear-y:${c.clearY}px;--pd-wave-x:${c.waveX}px;--pd-wave-y:${c.waveY}px;--pd-wtitle-x:${c.wtitleX}px;--pd-wtitle-y:${c.wtitleY}px;--pd-dia-x:${c.diaX}px;--pd-dia-y:${c.diaY}px;--pd-btext-x:${c.btextX}px;--pd-btext-y:${c.btextY}px;
 --pd-trsz:${c.trsz}px;--pd-offw:${c.offw}px;--pd-offtfz:${c.offtfz}px;--pd-offnfz:${c.offnfz}px;--pd-offcw:${c.offcw}px;--pd-offch:${c.offch}px;--pd-offcgap:${c.offcgap}px;--pd-offcic:${c.offcic}px;--pd-offcvfz:${c.offcvfz}px;--pd-offcrfz:${c.offcrfz}px;--pd-offbtw:${c.offbtw}px;--pd-offbth:${c.offbth}px;--pd-offbfz:${c.offbfz}px;--pd-offclw:${c.offclw}px;--pd-offclh:${c.offclh}px;--pd-offcfz:${c.offcfz}px;--pd-fuseallw:${c.fuseallw}px;--pd-fuseallh:${c.fuseallh}px;--pd-fuseallfz:${c.fuseallfz}px;
 --pd-skicon:${c.skicon}%;--pd-slicon:${c.slicon}%;--pd-advbw:${c.advbw}px;--pd-advbh:${c.advbh}px;--pd-advbfz:${c.advbfz}px;--pd-advww:${c.advww}px;--pd-advwh:${c.advwh}px;--pd-adviw:${c.adviw}px;--pd-advih:${c.advih}px;--pd-advibw:${c.advibw}px;--pd-advibh:${c.advibh}px;--pd-advmbw:${c.advmbw}px;--pd-advmbh:${c.advmbh}px;--pd-advrbw:${c.advrbw}px;--pd-advrbh:${c.advrbh}px;--pd-advwbw:${c.advwbw}px;--pd-advwbh:${c.advwbh}px;--pd-advsw:${c.advsw}px;--pd-advsh:${c.advsh}px;--pd-advsfz:${c.advsfz}px;--pd-advbarw:${c.advbarw}px;--pd-advbarh:${c.advbarh}px;--pd-advmonkfz:${c.advmonkfz}px;--pd-advmonvfz:${c.advmonvfz}px;--pd-advregkfz:${c.advregkfz}px;--pd-advregvfz:${c.advregvfz}px;--pd-advrewkfz:${c.advrewkfz}px;--pd-advrewvfz:${c.advrewvfz}px;--pd-advrewic:${c.advrewic}px;--pd-advmfz:${c.advmfz}px;--pd-advrfz:${c.advrfz}px;--pd-advwfz:${c.advwfz}px;--pd-advew:${c.advew}px;--pd-adveh:${c.adveh}px;--pd-advefz:${c.advefz}px;--pd-advcw:${c.advcw}px;--pd-advch:${c.advch}px;--pd-advcfz:${c.advcfz}px;--pd-questsz:${c.questsz}px;--pd-matchipic:${c.matchipic}px;--pd-matchipfz:${c.matchipfz}px;--pd-allychipic:${c.allychipic}px;--pd-allychipfz:${c.allychipfz}px;--pd-dtabh:${c.dtabh}px;--pd-dtabfz:${c.dtabfz}px;--pd-dgradefz:${c.dgradefz}px;--pd-dtitlefz:${c.dtitlefz}px;--pd-darrowfz:${c.darrowfz}px;--pd-diconsz:${c.diconsz}px;--pd-dtierfz:${c.dtierfz}px;--pd-dstatfz:${c.dstatfz}px;--pd-denhh:${c.denhh}px;--pd-denhfz:${c.denhfz}px;--pd-denhic:${c.denhic}px;--pd-dequiph:${c.dequiph}px;--pd-dequipfz:${c.dequipfz}px;--pd-dfuseh:${c.dfuseh}px;--pd-dfusefz:${c.dfusefz}px;--pd-dstepsz:${c.dstepsz}px;--pd-dstepfz:${c.dstepfz}px;
-${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'probbtn', 'probwin', 'probtitle', 'problv', 'probclose', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
+${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'sfbg', 'sftab', 'sfcard', 'sfcimg', 'sfctit', 'sfcdesc', 'sfprice', 'sfgem', 'sfgimg', 'sfgamt', 'sfgbadge', 'sfgprice', 'sfbuy', 'sfbuyt', 'sfbuybtn', 'sfbuycl', 'sfpass', 'sfpbtn', 'sfpcl', 'probbtn', 'probwin', 'probtitle', 'problv', 'probclose', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
 }`
 const st = {
   outer: { position: 'fixed', inset: 0, background: '#000', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', overflow: 'hidden' },
@@ -6459,6 +6659,90 @@ const st = {
     padding: 0, flexShrink: 0, cursor: 'pointer',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   },
+  sfFront: { position: 'relative', overflow: 'hidden', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', background: '#1a1109' },   // 상점 진열대(웨이브 화면 자리)
+  sfBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: 'translate(var(--pd-sfbg-x), var(--pd-sfbg-y))', pointerEvents: 'none', userSelect: 'none' },
+  sfDim: { position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(12,7,2,calc(var(--pd-sfdim) * 0.006)) 0%, rgba(12,7,2,calc(var(--pd-sfdim) * 0.012)) 100%)', pointerEvents: 'none' },
+  sfTabs: { position: 'relative', display: 'flex', gap: 4, marginTop: 6, flexShrink: 0 },
+  sfTab: {
+    width: 'var(--pd-sftabw)', height: 'var(--pd-sftabh)', fontSize: 'var(--pd-sftabfz)', transform: 'translate(var(--pd-sftab-x), var(--pd-sftab-y))',
+    border: 'none', backgroundImage: 'url(/ui/tab_off.webp)', backgroundSize: '100% 100%', backgroundColor: 'transparent', color: '#cdb994', fontWeight: 700,
+    padding: 0, cursor: 'pointer', fontFamily: "'Do Hyeon', sans-serif", textShadow: '0 1px 2px #000',
+  },
+  sfTabOn: { backgroundImage: 'url(/ui/tab_on.webp)', color: '#fff4d8' },
+  sfPackGrid: { position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(2, var(--pd-sfcardw))', gap: 6, marginTop: 6, justifyContent: 'center' },
+  sfCard: {
+    position: 'relative', width: 'var(--pd-sfcardw)', height: 'var(--pd-sfcardh)', boxSizing: 'border-box', transform: 'translate(var(--pd-sfcard-x), var(--pd-sfcard-y))',
+    background: 'url(/ui/row.webp) center / 100% 100% no-repeat, linear-gradient(180deg, rgba(58,36,16,0.92), rgba(28,17,7,0.95))', borderRadius: 8, cursor: 'pointer',
+  },
+  sfCardLocked: { filter: 'grayscale(0.7) brightness(0.75)', cursor: 'default' },
+  sfCardHot: { boxShadow: '0 0 10px 2px rgba(255,170,60,0.55)' },
+  sfCImg: { position: 'absolute', left: 10, top: 12, width: 'var(--pd-sfcimgsz)', height: 'var(--pd-sfcimgsz)', display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'translate(var(--pd-sfcimg-x), var(--pd-sfcimg-y))' },
+  sfCImgEl: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.6))' },
+  sfNoAd: {
+    width: '82%', height: '82%', borderRadius: '50%', border: '3px solid #e8b962', background: 'radial-gradient(circle, #8a2a1c, #4a120a)', color: '#ffe7b0',
+    display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 16, fontFamily: "'Do Hyeon', sans-serif", boxSizing: 'border-box',
+    backgroundImage: 'linear-gradient(135deg, transparent 46%, #e8b962 46%, #e8b962 54%, transparent 54%), radial-gradient(circle, #8a2a1c, #4a120a)',
+  },
+  sfCTit: { position: 'absolute', left: 'calc(var(--pd-sfcimgsz) + 16px)', right: 8, top: 12, fontSize: 'var(--pd-sfctitfz)', fontWeight: 800, color: '#ffe7b0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: "'Do Hyeon', sans-serif", transform: 'translate(var(--pd-sfctit-x), var(--pd-sfctit-y))' },
+  sfCDesc: { position: 'absolute', left: 'calc(var(--pd-sfcimgsz) + 16px)', right: 8, top: 'calc(14px + var(--pd-sfctitfz) * 1.3)', fontSize: 'var(--pd-sfcdescfz)', color: '#e3cfa6', lineHeight: 1.3, wordBreak: 'keep-all', transform: 'translate(var(--pd-sfcdesc-x), var(--pd-sfcdesc-y))' },
+  sfCNote: { position: 'absolute', left: 14, bottom: 17, maxWidth: 'calc(100% - var(--pd-sfpricew) - 30px)', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 'var(--pd-sfcdescfz)', color: '#bba57d', whiteSpace: 'nowrap' },
+  sfPrice: {
+    position: 'absolute', right: 12, bottom: 12, width: 'var(--pd-sfpricew)', height: 'var(--pd-sfpriceh)', fontSize: 'var(--pd-sfpricefz)', transform: 'translate(var(--pd-sfprice-x), var(--pd-sfprice-y))',
+    border: 'none', background: 'url(/ui/btn.webp) center / 100% 100% no-repeat', color: '#fff', fontWeight: 800, padding: 0, cursor: 'pointer', textShadow: '0 1px 2px #000', whiteSpace: 'nowrap',
+  },
+  sfPriceDone: { filter: 'grayscale(1) brightness(0.8)', cursor: 'default' },
+  sfChips: { display: 'flex', flexWrap: 'wrap', gap: '2px 6px' },
+  sfChip: { display: 'inline-flex', alignItems: 'center', gap: 2, whiteSpace: 'nowrap', fontWeight: 700, color: '#fff0cf' },
+  sfChipIc: { width: '1.3em', height: '1.3em', objectFit: 'contain' },
+  sfGemGrid: { position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(3, var(--pd-sfgemw))', gap: 6, marginTop: 6, justifyContent: 'center' },
+  sfGem: {
+    position: 'relative', width: 'var(--pd-sfgemw)', height: 'var(--pd-sfgemh)', boxSizing: 'border-box', transform: 'translate(var(--pd-sfgem-x), var(--pd-sfgem-y))',
+    background: 'url(/ui/off_item.webp) center / 100% 100% no-repeat', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', cursor: 'pointer',
+  },
+  sfGBadge: { position: 'absolute', top: 4, left: 4, zIndex: 1, fontSize: 'var(--pd-sfgbadgefz)', fontWeight: 800, color: '#2a1a08', background: 'linear-gradient(180deg,#ffe3a0,#e0a64a)', borderRadius: 6, padding: '1px 5px', whiteSpace: 'nowrap', transform: 'translate(var(--pd-sfgbadge-x), var(--pd-sfgbadge-y))' },
+  sfGBadgeHot: { color: '#fff', background: 'linear-gradient(180deg,#ff7a4a,#c83a1c)' },
+  sfGImg: { marginTop: 12, height: 'var(--pd-sfgimgsz)', display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'translate(var(--pd-sfgimg-x), var(--pd-sfgimg-y))' },
+  sfGImgEl: { width: 'var(--pd-sfgimgsz)', height: 'var(--pd-sfgimgsz)', objectFit: 'contain', filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.6))' },
+  sfGAmt: { marginTop: 2, fontSize: 'var(--pd-sfgamtfz)', fontWeight: 800, color: '#fff0cf', textShadow: '0 1px 2px #000', fontFamily: "'Do Hyeon', sans-serif", transform: 'translate(var(--pd-sfgamt-x), var(--pd-sfgamt-y))' },
+  sfGPrice: {
+    position: 'absolute', bottom: 8, width: 'var(--pd-sfgpricew)', height: 'var(--pd-sfgpriceh)', fontSize: 'var(--pd-sfgpricefz)', transform: 'translate(var(--pd-sfgprice-x), var(--pd-sfgprice-y))',
+    border: 'none', background: 'url(/ui/btn.webp) center / 100% 100% no-repeat', color: '#fff', fontWeight: 800, padding: 0, cursor: 'pointer', textShadow: '0 1px 2px #000', whiteSpace: 'nowrap',
+  },
+  sfBuyWin: {
+    position: 'relative', width: 'var(--pd-sfbuyw)', boxSizing: 'border-box', fontSize: 'var(--pd-sfbuyfz)', transform: 'translate(var(--pd-sfbuy-x), var(--pd-sfbuy-y))',
+    background: 'linear-gradient(180deg,#2a1d10,#160f07)', border: `2px solid ${GOLD_D}`, borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8,
+  },
+  sfBuyTitle: { fontSize: 'var(--pd-sfbuytfz)', fontWeight: 800, color: GOLD, textAlign: 'center', fontFamily: "'Do Hyeon', sans-serif", transform: 'translate(var(--pd-sfbuyt-x), var(--pd-sfbuyt-y))' },
+  sfBuyIc: { alignSelf: 'center', width: 72, height: 72, objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.6))' },
+  sfBuyList: { display: 'flex', flexDirection: 'column', gap: 4 },
+  sfBuyRow: { display: 'flex', alignItems: 'center', gap: 6, color: '#efe2c4', padding: '4px 6px', borderBottom: '1px solid rgba(106,74,40,0.45)', wordBreak: 'keep-all' },
+  sfBuyRowIc: { width: '1.6em', height: '1.6em', objectFit: 'contain' },
+  sfBuyRowV: { marginLeft: 'auto', fontWeight: 800, color: '#fff0cf' },
+  sfBuyNote: { color: '#c9b48c', textAlign: 'center', fontSize: '0.9em' },
+  sfBuyMsg: { color: '#ffb35a', textAlign: 'center', fontSize: '0.9em' },
+  sfBuyBtn: {
+    alignSelf: 'center', width: 'var(--pd-sfbuybtnw)', height: 'var(--pd-sfbuybtnh)', fontSize: 'var(--pd-sfbuybtnfz)', transform: 'translate(var(--pd-sfbuybtn-x), var(--pd-sfbuybtn-y))',
+    border: 'none', background: 'url(/ui/btn.webp) center / 100% 100% no-repeat', color: '#fff', fontWeight: 800, padding: 0, cursor: 'pointer', textShadow: '0 1px 2px #000', flexShrink: 0,
+  },
+  sfBuyClose: {
+    alignSelf: 'center', width: 'var(--pd-sfbuyclw)', height: 'var(--pd-sfbuyclh)', fontSize: 'var(--pd-sfbuyclfz)', transform: 'translate(var(--pd-sfbuycl-x), var(--pd-sfbuycl-y))',
+    borderRadius: 8, border: `1px solid ${GOLD_D}`, background: 'linear-gradient(180deg,#5a4022,#3a2812)', color: '#f3dfb4', fontWeight: 800, padding: 0, flexShrink: 0, cursor: 'pointer',
+  },
+  sfPassWin: {
+    position: 'relative', width: 'var(--pd-sfpassw)', maxHeight: 'var(--pd-sfpassh)', boxSizing: 'border-box', fontSize: 'var(--pd-sfpassfz)', transform: 'translate(var(--pd-sfpass-x), var(--pd-sfpass-y))',
+    background: 'linear-gradient(180deg,#2a1d10,#160f07)', border: `2px solid ${GOLD_D}`, borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 8, overflow: 'hidden',
+  },
+  sfPassHead: { display: 'flex', gap: 6, color: '#f0dfae', fontWeight: 800, padding: '0 4px 4px', borderBottom: '1px solid #6a4a28', textAlign: 'center', flexShrink: 0 },
+  sfPassList: { flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' },
+  sfPassRow: { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 4px', borderBottom: '1px solid rgba(106,74,40,0.4)', flexShrink: 0 },
+  sfPassCell: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  sfPassChips: { display: 'flex', justifyContent: 'center', gap: 6, whiteSpace: 'nowrap' },
+  sfPBtn: {
+    width: 'var(--pd-sfpbtnw)', height: 'var(--pd-sfpbtnh)', fontSize: 'var(--pd-sfpbtnfz)', transform: 'translate(var(--pd-sfpbtn-x), var(--pd-sfpbtn-y))',
+    border: 'none', borderRadius: 6, background: 'linear-gradient(180deg,#ffcf5a,#e8992a)', color: '#2a1c0a', fontWeight: 800, padding: 0, cursor: 'pointer', flexShrink: 0,
+  },
+  sfPBtnGot: { background: '#3a2c18', color: '#8d7a5e', cursor: 'default' },
+  sfPBtnOff: { background: '#2a2016', color: '#7d6a4e', cursor: 'default' },
   probRow: { display: 'flex', justifyContent: 'flex-end', marginBottom: 4, flexShrink: 0 },
   probBtn: {                                                // 확률 정보 버튼(상점 탭 줄 아래 오른쪽)
     width: 'var(--pd-probbw)', height: 'var(--pd-probbh)', fontSize: 'var(--pd-probbfz)',
@@ -6876,6 +7160,26 @@ Object.assign(UI_DEFAULT, {
   wbexitw: 48, wbexith: 22, wbexitfz: 11, wbexitX: 7, wbexitY: 70,   // 웨이브 보스전 나가기 — 모험 나가기와 같은 자리(둘은 동시에 안 뜬다)
   shoptabw: 191, shoptabh: 28, shoptabfz: 13, shoptabX: 8, shoptabY: 2,
   shopadw: 36, shopadh: 34, shopadfz: 8, shopadX: 0, shopadY: 0, shopadtX: 0, shopadtY: 0,
+  // 유료 상점 진열대·구매 창·성장 패스 창(2026-11-23)
+  sfdim: 35, sfbgX: 0, sfbgY: 0,
+  sftabw: 90, sftabh: 26, sftabfz: 14, sftabX: 0, sftabY: 0,
+  sfcardw: 196, sfcardh: 112, sfcardX: 0, sfcardY: 0,
+  sfcimgsz: 56, sfcimgX: 0, sfcimgY: 0,
+  sfctitfz: 15, sfctitX: 0, sfctitY: 0,
+  sfcdescfz: 10, sfcdescX: 0, sfcdescY: 0,
+  sfpricew: 84, sfpriceh: 26, sfpricefz: 12, sfpriceX: 0, sfpriceY: 0,
+  sfgemw: 128, sfgemh: 104, sfgemX: 0, sfgemY: 0,
+  sfgimgsz: 40, sfgimgX: 0, sfgimgY: 0,
+  sfgamtfz: 15, sfgamtX: 0, sfgamtY: 0,
+  sfgbadgefz: 10, sfgbadgeX: 0, sfgbadgeY: 0,
+  sfgpricew: 84, sfgpriceh: 24, sfgpricefz: 12, sfgpriceX: 0, sfgpriceY: 0,
+  sfbuyw: 300, sfbuyfz: 13, sfbuyX: 0, sfbuyY: 0,
+  sfbuytfz: 19, sfbuytX: 0, sfbuytY: 0,
+  sfbuybtnw: 160, sfbuybtnh: 38, sfbuybtnfz: 15, sfbuybtnX: 0, sfbuybtnY: 0,
+  sfbuyclw: 80, sfbuyclh: 28, sfbuyclfz: 13, sfbuyclX: 0, sfbuyclY: 0,
+  sfpassw: 380, sfpassh: 600, sfpassfz: 12, sfpassX: 0, sfpassY: 0,
+  sfpbtnw: 48, sfpbtnh: 22, sfpbtnfz: 11, sfpbtnX: 0, sfpbtnY: 0,
+  sfpclw: 80, sfpclh: 28, sfpclfz: 13, sfpclX: 0, sfpclY: 0,
   probbw: 64, probbh: 20, probbfz: 11, probbtnX: 0, probbtnY: 0,                  // 확률 정보 버튼(2026-11-23)
   probww: 380, probwh: 600, probfz: 10, probwinX: 0, probwinY: 0, probtfz: 16, probtitleX: 0, probtitleY: 0,   // 확률 정보 창
   problvw: 40, problvh: 22, problvfz: 11, problvX: 0, problvY: 0, probclw: 80, probclh: 28, probclfz: 13, probcloseX: 0, probcloseY: 0,
