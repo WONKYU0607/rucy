@@ -1902,18 +1902,7 @@ export default function App() {
 
     // 100 미만은 소수점 첫째자리까지 — 초반에 공격력을 올려도 계속 '1'로만 보이는 걸 막는다
     const dmgTxt = v => v < 100 ? String(Math.round(v * 10) / 10) : v < 1e8 ? Math.round(v).toLocaleString('en-US') : fmt(v)   // 1억부터 단위 표기
-    // 데미지 숫자(2026-11-27): 옆 몹 숫자와 겹치면 바로 위 칸으로 올려 띄운다(광역 스킬이 몹 4~5마리를 맞히면 숫자가 한 줄로 붙어 안 읽혔음)
-    // 같은 몹(같은 x)은 여기서 안 피함 — 연타는 applySkillDmg 에서 숫자 하나에 합산
-    const dmgBox = d => { const px = d.crit ? 22 : d.miss ? 14 : 16; let u = 0; for (const ch of String(d.val)) u += /[0-9.,]/.test(ch) ? 0.58 : /[A-Za-z]/.test(ch) ? 0.62 : 1; return { w: u * px + 6, h: px + 2 } }
-    function placeDmg(d) {
-      const a = dmgBox(d)
-      for (let k = 0; k < 4; k++) {
-        const o = w.dmgTexts.find(o => !o.self && o.life > 0.25 && Math.abs(o.x - d.x) >= 6 && Math.abs(o.x - d.x) < (a.w + dmgBox(o).w) / 2 && Math.abs(o.y - d.y) < (a.h + dmgBox(o).h) / 2)
-        if (!o) return
-        d.y = o.y - (a.h + dmgBox(o).h) / 2 - 1
-      }
-    }
-    function addDmg(x, y, val, crit, miss, poison, self) { const d = { x, y, val: typeof val === 'number' ? dmgTxt(val) : val, life: 0.8, crit, miss, poison, self }; if (!self) placeDmg(d); w.dmgTexts.push(d); return d }
+    function addDmg(x, y, val, crit, miss, poison, self) { w.dmgTexts.push({ x, y, val: typeof val === 'number' ? dmgTxt(val) : val, life: 0.8, crit, miss, poison, self }) }
     function burst(x, y, color, n = 10, blood = false) {
       for (let i = 0; i < n; i++) {
         const a = blood ? -Math.PI / 2 + (Math.random() - 0.5) * 2.2 : Math.random() * Math.PI * 2
@@ -2024,9 +2013,7 @@ export default function App() {
       // 히트스톱은 세계를 정지시키므로(dt=0) 타격마다 걸면 관통·광역에서 뚝뚝 끊긴다 — 쿨(hsCd)로 제한
       if (!noStop && w.hsCd <= 0) { w.hitstop = Math.max(w.hitstop || 0, t.boss ? 0.09 : 0.05); w.hsCd = 0.25 }
       const ty = w.groundY - t.h * 0.55
-      { const _pd = t.dmgT   // 연타: 같은 몹을 0.5초 안에 또 때리면 숫자 하나에 합산(세로로 쌓여 막대처럼 보였음)
-        if (_pd && _pd.life > 0.3 && w.dmgTexts.includes(_pd)) { _pd.raw += Math.round(dmg); _pd.val = dmgTxt(_pd.raw); _pd.life = 0.8 }
-        else { const _d = addDmg(t.x, ty - t.h * 0.5 - 12, Math.round(dmg), true); _d.raw = Math.round(dmg); t.dmgT = _d } }
+      addDmg(t.x, ty - t.h * 0.5 - 12, Math.round(dmg), true)
       burst(t.x, ty, '#c81818', 18, true)
       if (t.hp <= 0 && !t.dead) killEnemy(t, S.current)
     }
