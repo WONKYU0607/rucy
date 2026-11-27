@@ -3189,7 +3189,7 @@ export default function App() {
   function buyProduct(id) {
     if (uiEdit) return
     if (DEV) { grantProduct(id); setSfMsg(T('(개발자 모드) 시험으로 지급했습니다.')); return }
-    sfx('error'); setSfMsg(T('결제는 앱 버전에서 열립니다.'))
+    // TODO: 앱 빌드 때 구글 플레이 결제 연결 → 결제 완료되면 grantProduct(id)
   }
   function passClaim(lv, paid) {
     if (uiEdit || hlv < lv) return
