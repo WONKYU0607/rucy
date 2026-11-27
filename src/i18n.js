@@ -151,6 +151,7 @@ const EN = {
   '게임 로드중… {0}%': 'Loading… {0}%',
   // 메뉴
   '패키지': 'Packages', '광고 제거': 'Remove Ads', '광고 없이 보상 바로': 'Rewards without ads', '구매 완료': 'Purchased', '영구': 'Permanent', '스타터 패키지': 'Starter Pack', '계정당 1번': 'Once per account', '성장 패스': 'Growth Pass', '영웅 Lv.10~300 보상': 'Hero Lv.10–300 rewards', '유료 보상 해금': 'Premium unlock', '보상 받기': 'Claim', '{0}차 진화 기념': 'Evolution {0} Pack', '남은 시간 {0}': '{0} left', '진화 기념 패키지': 'Evolution Pack', '진화하면 72시간 동안 열려요': 'Opens for 72 hours after you evolve', '첫 구매 2배': 'First buy x2', '(개발자 모드) 시험으로 지급했습니다.': '(Dev mode) Granted as a test.', '결제는 앱 버전에서 열립니다.': 'Payments open in the app version.', '피버타임 버프를 광고 없이 바로 켜요': 'Turn on the Fever Time buff without ads', '광고 뽑기(10회)를 광고 없이 바로 해요': 'Do the ad summon (x10) without ads', '오프라인 추가 보상(+50%)을 광고 없이 바로 받아요': 'Get the offline bonus (+50%) without ads', '진화 직후 {0}시간 한정 · 1번': 'For {0} hours after evolving · once', '다이아 {0}': '{0} Diamonds', '첫 구매 2배 (원래 {0})': 'First buy x2 (normally {0})', '루비 {0}': '{0} Rubies', '구매': 'Buy', '패스 구매 완료': 'Pass purchased', '유료 보상은 패스를 사면 받을 수 있어요.': 'Buy the pass to claim premium rewards.', '패스 구매': 'Buy Pass', '영웅 레벨': 'Hero Lv', '무료': 'Free', '유료': 'Premium', '받음': 'Claimed', '잠김': 'Locked',   // 유료 상점(2026-11-23)
+  '광고는 앱 버전에서 열립니다.': 'Ads open in the app version.', '{0}/{1}분': '{0}/{1} min', '* 장착 중인 1개는 남겨요': '* Keeps the equipped one',   // 2026-11-27
   '확률 정보': 'Odds', '장비 소환 확률': 'Gear Summon Odds', '스킬 카드 소환 확률': 'Skill Card Summon Odds', '합계': 'Total', '확률': 'Chance', '등급': 'Grade',   // 확률 공개(2026-11-23)
   '지금 진화 단계의 스킬 {0}종(액티브·패시브) 중 하나가 모두 같은 확률로 나옵니다. 진화하면 목록이 바뀝니다.': 'One of the {0} skills (active and passive) of your current evolution stage, each with equal odds. The list changes when you evolve.',
   '1회·10회 소환 모두 같은 확률입니다.': 'Single and 10x summons have the same odds.',
@@ -168,7 +169,7 @@ const EN = {
   '장착중': 'Equipped', '장착': 'Equip', '* 보유 {0} 5개로 다음 단계 제작': '* Fuse 5 of this {0} to craft the next one', '최종 단계 장비입니다': 'This is the final gear',
   // 스킬 상세
   '최대': 'MAX', '패시브': 'Passive', '액티브': 'Active', '강화하면 →': 'Next upgrade →',
-  '{0}px 이내의 적 모두에게': 'All enemies within {0}px', '화면 전체의 적 모두에게': 'All enemies on screen', '적 1명에게': 'One enemy',
+  '가까운 적 모두에게': 'All close enemies', '주변 적 모두에게': 'All nearby enemies', '넓은 범위의 적 모두에게': 'All enemies in a wide area', '화면 전체의 적 모두에게': 'All enemies on screen', '적 1명에게': 'One enemy',
   '공격력의 {0}%를 {1}회에 나눠 공격': '{0}% of Attack over {1} hits', '공격력의 {0}%로 1회 공격': '{0}% of Attack in 1 hit',
   '쿨타임': 'Cooldown', '{0}초': '{0}s', '타격 수': 'Hits', '{0}회': '{0}', 'Lv.{0} 해금': 'Unlocks at Lv.{0}', '해제': 'Unequip',
   // 프로필
@@ -180,7 +181,7 @@ const EN = {
   // 동료 상세
   '공격': 'Attack', '히어로 공격력의 {0}%': '{0}% of Hero Attack', '현재 피해': 'Current Damage', '공격 주기': 'Attack Interval',
   '{0}초 · 광역': '{0}s · AoE', '{0}단계': 'Tier {0}', '직접 공격 없음': 'No direct attack', '{0} {1}단계': '{0} Tier {1}', '동료 능력치': 'Ally Stats',
-  '히어로에게 부여': 'Bonus to Hero', '최대 레벨': 'Max Level', '레벨 +1': 'Level +1', '재료{0} ×{1}': 'Mat {0} ×{1}', '전직': 'Promote',
+  '히어로에게 부여': 'Bonus to Hero', '최대 레벨': 'Max Level', '레벨 +1': 'Level +1',  '전직': 'Promote',
   '레벨 {0} 달성 시 다음 단계로 전직할 수 있습니다 (전직 비용 없음)': 'Reach Lv.{0} to promote to the next tier (free)',
   // 이벤트 던전
   '던전 보상': 'Rewards', '진입 {0}/{1}': 'Enter {0}/{1}', '이벤트 던전': 'Event Dungeon', '도전': 'Fight',
@@ -199,7 +200,7 @@ const EN = {
   // 종료 창
   '게임 종료': 'Exit Game', '게임을 종료할까요?': 'Exit the game?', '취소': 'Cancel', '종료': 'Exit',
   // 오프라인 보상
-  '자동 사냥 오프라인 보상': 'Offline Hunting Rewards', '{0}wave · {1} · {2}마리': 'Wave {0} · {1} · {2} kills', '{0}시간 {1}분': '{0}h {1}m', '{0}분 {1}초': '{0}m {1}s', 
+  '자동 사냥 오프라인 보상': 'Offline Hunting Rewards', '{0}웨이브 · {1} · {2}마리': 'Wave {0} · {1} · {2} kills', '{0}시간 {1}분': '{0}h {1}m', '{0}분 {1}초': '{0}m {1}s', 
   '{0}/분': '{0}/min', '받기': 'Claim', '추가 보상': 'Bonus', '(광고)': '(Ad)',
   // 하단 탭
   '모험': 'Adventure', '상점': 'Shop', '{0}웨이브': 'Wave {0}',

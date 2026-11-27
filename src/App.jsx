@@ -1275,7 +1275,7 @@ function loadSave() {
       gachaRw: s.gachaRw && typeof s.gachaRw === 'object' ? s.gachaRw : {},
       skCard: s.skCard && typeof s.skCard === 'object' ? mergePassive(s.skCard, 'sum') : {},
       skEnh: s.skEnh && typeof s.skEnh === 'object' ? mergePassive(s.skEnh, 'max') : {},
-      gearEq: s.gearEq && typeof s.gearEq === 'object' ? s.gearEq : { 무기: null, 방어구: null, 유물: null },
+      gearEq: (() => { const g = s.gearEq && typeof s.gearEq === 'object' ? { ...s.gearEq } : { 무기: null, 방어구: null, 유물: null }; const iv = s.inv && typeof s.inv === 'object' ? s.inv : {}; for (const c of ['무기', '방어구', '유물']) if (g[c] && !((iv[invKey(c, g[c])] || 0) > 0)) g[c] = null; return g })(),   // 0개인데 장착된 것(예전 융합 버그) 해제
       nick: typeof s.nick === 'string' && s.nick ? s.nick : ('Slayer_' + Math.floor(Math.random() * 9000000 + 1000000)),
       mats: Array.isArray(s.mats) ? s.mats : [0, 0, 0, 0, 0], enh: s.enh && typeof s.enh === 'object' ? s.enh : {},
       ruby: typeof s.ruby === 'number' ? s.ruby : 0, advStage: s.advStage && typeof s.advStage === 'object' ? s.advStage : {},   // 시작 루비 0(2026-10-23 확정)
@@ -1442,6 +1442,9 @@ export default function App() {
   const [questOpen, setQuestOpen] = useState(false)   // 퀘스트창
   const [feverOn] = useState(false)                   // 피버타임 버프 on/off (광고 미구현 — 광고 붙일 때 연동)
   const [feverAds] = useState(0)                      // 오늘 광고 시청 횟수 (0/3, 광고 붙이면 연동)
+  const [adMsg, setAdMsg] = useState('')              // 광고 버튼 안내(광고는 앱 빌드 때 연결)
+  const adMsgT = useRef(null)
+  const adNotice = () => { if (uiEdit) return; sfx('error'); setAdMsg(T('광고는 앱 버전에서 열립니다.')); clearTimeout(adMsgT.current); adMsgT.current = setTimeout(() => setAdMsg(''), 1800) }
   const [evOpen, setEvOpen] = useState(false)         // 이벤트 던전창
   const [evSel, setEvSel] = useState(0)               // 선택한 던전 인덱스
   const [evUI, setEvUI] = useState(null)              // 이벤트 던전 전투 중 HUD { name, dname }
@@ -3298,10 +3301,11 @@ export default function App() {
   // 융합: 같은 장비 5개 → 다음 장비 1개
   function fuseOne(cat, i) {
     if (i >= EQUIP_MAX) return
-    if ((inv[invKey(cat, i)] || 0) < 5) return
+    const keep = gearEq[cat] === i ? 1 : 0
+    if ((inv[invKey(cat, i)] || 0) - keep < 5) return
     setInv(v => {
       const k = invKey(cat, i), nk = invKey(cat, i + 1)
-      if ((v[k] || 0) < 5) return v
+      if ((v[k] || 0) - keep < 5) return v
       return { ...v, [k]: v[k] - 5, [nk]: (v[nk] || 0) + 1 }
     })
     qEv('fuse')
@@ -3312,7 +3316,8 @@ export default function App() {
     let qc = 0
     for (let i = 1; i < EQUIP_MAX; i++) {
       const k = invKey(cat, i), nk = invKey(cat, i + 1)
-      while ((nv[k] || 0) >= 5) { nv[k] -= 5; nv[nk] = (nv[nk] || 0) + 1; qc++ }
+      const keep = gearEq[cat] === i ? 1 : 0              // 장착 중인 장비는 1개 남김
+      while ((nv[k] || 0) - keep >= 5) { nv[k] -= 5; nv[nk] = (nv[nk] || 0) + 1; qc++ }
     }
     if (!qc) return
     qEv('fuse', qc)
@@ -3833,10 +3838,11 @@ export default function App() {
             const stats = gearStats(cat, i, lv)
             const statsNext = gearStats(cat, i, lv + 1)
             const cost = enhCost(lv)
-            const canEnh = mats[4] >= cost
+            const canEnh = cnt > 0 && mats[4] >= cost          // 0개(안 가진) 장비는 강화 안 됨(2026-11-27: 전엔 큐브만 빠지고 강화됐음)
             const hasNext = i < EQUIP_MAX
             const nextCnt = hasNext ? (inv[invKey(cat, i + 1)] || 0) : 0
-            const maxFuse = Math.floor(cnt / 5)
+            const keep = isEq ? 1 : 0                         // 장착 중이면 1개는 남김(2026-11-27: 전엔 다 녹여도 장착·효과가 그대로 남았음)
+            const maxFuse = Math.floor(Math.max(0, cnt - keep) / 5)
             const go = (ni) => { if (ni >= 1 && ni <= EQUIP_MAX) { setDetailItem({ cat, i: ni }); setFuseQty(0) } }
             return (
               <div style={st.dOverlay} onClick={e => { if (e.target === e.currentTarget) setDetailItem(null) }}>
@@ -3845,8 +3851,8 @@ export default function App() {
                     <button data-edit="dtab" style={{ ...st.dTab, ...(detailTab === '강화' ? st.dTabOn : {}) }} onClick={() => setDetailTab('강화')}>{T('강화')}</button>
                     <button data-edit="dtab" style={{ ...st.dTab, ...(detailTab === '융합' ? st.dTabOn : {}) }} onClick={() => setDetailTab('융합')}>{T('융합')}</button>
                   </div>
-                  {detailTab === '강화' ? (
-                    <div style={st.dBody}>
+                  <div style={st.dStack}>
+                    <div style={{ ...st.dBody, ...st.dLayer, ...(detailTab === '강화' ? null : st.dHide) }}>
                       <div data-edit="dtitle" style={{ ...st.dGrade, color: col }}>{T(gradeNameOf(i))}</div>
                       <div data-edit="dtitle" style={st.dName}>{TF('{0} {1}번', T(cat), i)}</div>
                       <div style={st.dIconRow}>
@@ -3879,12 +3885,11 @@ export default function App() {
                         <button data-edit="denh" style={{ ...st.dEnhBtn, ...(canEnh ? st.dEnhBtnOn : {}) }} onClick={() => { if (canEnh) { setMats(m => { const n = [...m]; n[4] -= cost; return n }); setEnh(e => ({ ...e, [key]: lv + 1 })); qEv('equip_enh') } }}>
                           <img src={MAT_IMG(4)} alt="" style={st.dEnhIc} /><span style={{ fontFamily: "'Do Hyeon',sans-serif" }}>{fmt(cost)}</span>
                         </button>
-                        <button data-edit="dequip" style={{ ...st.dEquipBtn, ...(isEq ? st.dEquipOn : {}) }} onClick={() => { if (cnt > 0 || isEq) setGearEq(g => ({ ...g, [cat]: isEq ? null : i })) }}>{isEq ? T('장착중') : T('장착')}</button>
+                        <button data-edit="dequip" style={{ ...st.dEquipBtn, ...(isEq ? st.dEquipOn : {}), ...(cnt > 0 || isEq ? null : { opacity: 0.45 }) }} onClick={() => { if (cnt > 0 || isEq) setGearEq(g => ({ ...g, [cat]: isEq ? null : i })) }}>{isEq ? T('장착중') : T('장착')}</button>
                       </div>
                     </div>
-                  ) : (
-                    <div style={st.dBody}>
-                      <div style={st.dFuseNote}>{TF('* 보유 {0} 5개로 다음 단계 제작', T(cat))}</div>
+                    <div style={{ ...st.dBody, ...st.dLayer, ...(detailTab === '융합' ? null : st.dHide) }}>
+                      <div style={st.dFuseNote}>{TF('* 보유 {0} 5개로 다음 단계 제작', T(cat))}{isEq ? <><br />{T('* 장착 중인 1개는 남겨요')}</> : null}</div>
                       {hasNext ? (
                         <>
                           <div data-edit="dtitle" style={st.dName}>{TF('{0} {1}번', T(cat), i)}</div>
@@ -3899,11 +3904,11 @@ export default function App() {
                             <span style={st.dStepVal}>{fuseQty}</span>
                             <button data-edit="dstep" style={st.dStepBtn} onClick={() => setFuseQty(q => Math.min(maxFuse, q + 1))}>+</button>
                           </div>
-                          <button data-edit="dfusebtn" style={st.dFuseBtn} onClick={() => { if (fuseQty > 0) { const use = Math.min(fuseQty, Math.floor((inv[invKey(cat, i)] || 0) / 5)); if (use > 0) qEv('fuse', use); setInv(v => { const k = invKey(cat, i), nk = invKey(cat, i + 1); const u = Math.min(fuseQty, Math.floor((v[k] || 0) / 5)); if (u <= 0) return v; return { ...v, [k]: v[k] - u * 5, [nk]: (v[nk] || 0) + u } }); setFuseQty(0) } }}>{T('융합')}</button>
+                          <button data-edit="dfusebtn" style={st.dFuseBtn} onClick={() => { if (fuseQty > 0) { const use = Math.min(fuseQty, Math.floor(Math.max(0, (inv[invKey(cat, i)] || 0) - keep) / 5)); if (use > 0) qEv('fuse', use); setInv(v => { const k = invKey(cat, i), nk = invKey(cat, i + 1); const u = Math.min(fuseQty, Math.floor(Math.max(0, (v[k] || 0) - keep) / 5)); if (u <= 0) return v; return { ...v, [k]: v[k] - u * 5, [nk]: (v[nk] || 0) + u } }); setFuseQty(0) } }}>{T('융합')}</button>
                         </>
                       ) : (<div style={st.dMaxNote}>{T('최종 단계 장비입니다')}</div>)}
                     </div>
-                  )}
+                  </div>
                   <button style={st.dClose} onClick={() => setDetailItem(null)}>✕</button>
                 </div>
               </div>
@@ -3932,7 +3937,7 @@ export default function App() {
               <div data-edit="skdeffect" style={st.skdEffect}>{passiveText(s.pkey, (PASSIVE_VAL[s.pkey] || 0) * skEnhMult(skEnh, s.id))}
                 {(skEnh[s.id] || 0) < SK_ENH_MAX && <><br /><span style={{ color: '#7cb35c' }}>{T('강화하면 →')} {passiveText(s.pkey, (PASSIVE_VAL[s.pkey] || 0) * (skEnhMult(skEnh, s.id) + SK_ENH_STEP))}</span></>}</div>
               ) : (
-              <div data-edit="skdeffect" style={st.skdEffect}>{ef.aoe ? (ef.rangePx ? TF('{0}px 이내의 적 모두에게', ef.rangePx) : T('화면 전체의 적 모두에게')) : T('적 1명에게')}<br />{(() => {
+              <div data-edit="skdeffect" style={st.skdEffect}>{ef.aoe ? (ef.rangePx ? (ef.rangePx <= 120 ? T('가까운 적 모두에게') : ef.rangePx <= 180 ? T('주변 적 모두에게') : T('넓은 범위의 적 모두에게')) : T('화면 전체의 적 모두에게')) : T('적 1명에게')}<br />{(() => {
                 const pct = <b style={{ color: '#f0a830' }}>{Math.round(ef.dmgMult * skEnhMult(skEnh, s.id) * 100)}%</b>, hits = skHits(s, motCfg)
                 return EN_ON ? <>{pct} of Attack {hits > 1 ? `over ${hits} hits` : 'in 1 hit'}</> : <>공격력의 {pct}{hits > 1 ? `를 ${hits}회에 나눠 공격` : '로 1회 공격'}</>
               })()}</div>
@@ -4075,7 +4080,7 @@ export default function App() {
 
             <div style={st.advWinBtns}>
               <button data-edit="adventer" style={{ ...st.advEnterBtn, ...(canEnter ? null : st.advBtnOff) }} onClick={enterAdventure}>
-                {allDone ? T('완료') : <>{T('진입')} <img src="/ui/ruby.webp" alt="" style={st.advRuby} />{fmt(ruby) + '/' + ADV_COST_RUBY}</>}
+                {allDone ? T('완료') : <>{T('진입')} <img src="/ui/ruby.webp" alt="" style={st.advRuby} />{ADV_COST_RUBY}</>}
               </button>
               <button data-edit="advclose" style={st.advCloseBtn} onClick={() => { if (!uiEdit) setAdvSel(null) }}>{T('닫기')}</button>
             </div>
@@ -4123,7 +4128,7 @@ export default function App() {
                   if (uiEdit || !canLv) return
                   setMats(m => { const n = [...m]; n[mi] = (n[mi] || 0) - cost; return n })
                   setAllyLv(v => ({ ...v, [allyPick]: Math.min(ALLY_LV_MAX, (v[allyPick] || 1) + 1) }))
-                }}>{lv >= ALLY_LV_MAX ? T('최대 레벨') : <>{T('레벨 +1')}<span style={{ display: 'block', fontSize: '0.8em', opacity: 0.85 }}>{TF('재료{0} ×{1}', mi + 1, cost)}</span></>}</button>
+                }}>{lv >= ALLY_LV_MAX ? T('최대 레벨') : <>{T('레벨 +1')}<span style={{ display: 'block', fontSize: '0.8em', opacity: 0.85 }}><img src={MAT_IMG(mi)} alt="" style={{ width: '1.3em', height: '1.3em', objectFit: 'contain', verticalAlign: 'middle', marginRight: 2 }} />×{fmt(cost)}</span></>}</button>
               <button data-edit="albtn" style={{ ...st.alBtn, opacity: canEvo ? 1 : 0.4 }}
                 onClick={() => { if (!uiEdit && canEvo) { setAllyEvo(v => ({ ...v, [allyPick]: stg + 1 })); setAllyLv(v => ({ ...v, [allyPick]: 1 })) } }}>{T('전직')}</button>
             </div>
@@ -4337,7 +4342,7 @@ export default function App() {
                     <div data-edit="qname" style={st.qName}>{q.name}</div>
                     <div data-edit="qbar" style={st.qBarOuter}>
                       <div style={{ ...st.qBarFill, width: `${Math.min(100, p.cur / p.goal * 100)}%` }} />
-                      <div data-edit="qbart" style={st.qBarTxt}>{p.claimed ? T('수령 완료') : `${fmt(p.cur)}/${fmt(p.goal)}`}</div>
+                      <div data-edit="qbart" style={st.qBarTxt}>{p.claimed ? T('수령 완료') : q.ev === 'playtime' ? TF('{0}/{1}분', Math.floor(p.cur / 60), Math.round(p.goal / 60)) : `${fmt(p.cur)}/${fmt(p.goal)}`}</div>
                     </div>
                   </div>
                   <button data-edit="qrew" style={{ ...st.qRew, ...(p.canClaim ? st.qRewOn : st.qRewOff) }} onClick={() => qClaim(questTab, i)}>
@@ -4471,7 +4476,7 @@ export default function App() {
         <button data-edit="quest" style={st.questBtn} onClick={() => { if (!uiEdit) setQuestOpen(true) }}><img src="/ui/quest.webp" alt="" style={st.iconImg} /></button>
         <button data-edit="evbtn" style={st.evBtn} onClick={() => { if (!uiEdit) setEvOpen(true) }}>
           <img src="/ui/evdungeon.webp" alt="" style={st.evBtnImg} />
-          <span data-edit="evbtnt" style={st.evBtnText}>{T('이벤트 던전')}</span>
+          <span data-edit="evbtnt" style={st.evBtnText}>{EN_ON ? 'Dungeon' : T('이벤트 던전')}</span>
         </button>
         {(rankInfo || uiEdit) && (
           <div data-edit="rankpill" style={st.rankPill}>
@@ -4479,7 +4484,7 @@ export default function App() {
             <span className="pd-num" style={st.rankV}>{rankInfo ? `${rankInfo.me} / ${rankInfo.total}` : '– / –'}</span>
           </div>
         )}
-        <button data-edit="fevbtn" style={st.fevBtn}>
+        <button data-edit="fevbtn" style={st.fevBtn} onClick={adNotice}>
           <img src="/ui/fever_off.webp" alt="" style={{ ...st.fevBtnImg, ...(feverOn ? { visibility: 'hidden' } : null) }} />
           {feverOn && <img data-edit="fevon" src="/ui/fever_on.webp" alt="" style={st.fevBtnOn} />}
           <span data-edit="fevbtnt" style={st.fevBtnText}>{TF('(광고 시청 {0}/3)', feverAds)}</span>
@@ -4503,7 +4508,7 @@ export default function App() {
         {(advUI || uiEdit) && (
           <button data-edit="advexit" style={st.advExitBtn} onClick={() => { if (!uiEdit) world.current.advGiveUp = true }}>{T('나가기')}</button>
         )}
-        {((bossUI && bossUI.wave) || uiEdit) && (
+        {((bossUI && bossUI.wave && phase !== 'gameover') || uiEdit) && (
           <button data-edit="wbexit" style={st.wbExitBtn} onClick={() => { if (!uiEdit) world.current.bossGiveUp = true }}>{T('나가기')}</button>
         )}
         <div data-edit="gain" style={{ ...st.gainWrap, ...(uiEdit ? { pointerEvents: 'auto' } : {}) }}>
@@ -4721,7 +4726,7 @@ export default function App() {
                   <div style={{ ...st.skCellBarFill, width: `${Math.min(100, (skCard[s.id] || 0) / CARD_ENH_CARDS * 100)}%` }} />
                   <div style={st.skCellBarTxt}>{skCard[s.id] || 0}/{CARD_ENH_CARDS}</div>
                 </div>
-                <div data-edit="skname" style={st.skCellName}>{isOpen(s.id) ? s.name : `Lv.${SK_UNLOCK_LV[s.id]}`}</div>
+                <div data-edit="skname" style={{ ...st.skCellName, ...(EN_ON && isOpen(s.id) && s.name.length > 14 ? { fontSize: 'calc(var(--pd-sknamefz) * 0.82)' } : null) }}>{isOpen(s.id) ? s.name : `Lv.${SK_UNLOCK_LV[s.id]}`}</div>
               </div>
             )
           })}
@@ -4818,7 +4823,7 @@ export default function App() {
                 </div>
                 <button data-edit="shopbtn" style={st.shopBtn} onClick={() => { if (!uiEdit) pullGacha(cat, 1) }}><span data-edit="shopbtext" style={st.shopBtnText}>{T('1회')}<br /><span style={st.shopCost}><img src="/ui/gem.webp" alt="" data-edit="shopgem" style={st.shopGemIc} />10</span></span></button>
                 <button data-edit="shopbtn" style={st.shopBtn} onClick={() => { if (!uiEdit) pullGacha(cat, 10) }}><span data-edit="shopbtext" style={st.shopBtnText}>{T('10회')}<br /><span style={st.shopCost}><img src="/ui/gem.webp" alt="" data-edit="shopgem" style={st.shopGemIc} />100</span></span></button>
-                <button data-edit="shopad" style={st.shopAdBtn}><span data-edit="shopadt" style={st.shopAdText}>{T('광고 (10회)')}</span></button>
+                <button data-edit="shopad" style={st.shopAdBtn} onClick={adNotice}><span data-edit="shopadt" style={st.shopAdText}>{T('광고 (10회)')}</span></button>
               </div>
             ))}
           </div>
@@ -4884,7 +4889,7 @@ export default function App() {
               <img src="/adventure/worldmap.jpg" alt="" style={st.advMap} draggable={false} onLoad={() => { recalcAdv(); requestAnimationFrame(() => setAdvLoaded(true)) }} />
               {CONTINENTS.map((ct, i) => (
                 <button key={ct.key} data-edit={`advbtn${i}`} style={{ ...st.advContBtn, ...(EN_ON ? st.advContBtnEn : null), left: `${ct.x}%`, top: `${ct.y}%`, transform: `translate(calc(-50% + var(--pd-advbtn${i}-x)), calc(-50% + var(--pd-advbtn${i}-y)))`, ...(advLocked(ct.key) ? { filter: 'grayscale(1) brightness(0.5)' } : null) }} onClick={() => { if (!uiEdit && !advLocked(ct.key)) setAdvSel(ct) }}>
-                  {advLocked(ct.key) && <img src="/ui/lock.webp" alt="" data-edit="advlock" style={st.advLockIc} />}
+                  {advLocked(ct.key) && <img src="/ui/lock.webp" alt="" data-edit="advlock" style={{ ...st.advLockIc, ...(EN_ON ? st.advLockIcEn : null) }} />}
                   <span data-edit={`advtxt${i}`} style={{ ...st.advContName, transform: EN_ON ? `translateY(var(--pd-advtxt${i}-y))` : `translate(var(--pd-advtxt${i}-x), var(--pd-advtxt${i}-y))` }}>{ct.name}</span>
                 </button>
               ))}
@@ -4946,13 +4951,16 @@ export default function App() {
               <div style={st.tutBody}>
                 <div style={st.tutTitle}>{sp.t}</div>
                 <div style={st.tutDesc}>{sp.d}</div>
-                <div style={st.tutFoot}>{tutStep >= TUT_STEPS.length - 1 ? T('눌러서 시작') : T('눌러서 다음')} · {tutStep + 1}/{TUT_STEPS.length}</div>
+                <div style={st.tutFoot}>
+                  {tutStep < TUT_STEPS.length - 1 && <button data-edit="tutskip" style={st.tutSkip} onClick={e => { e.stopPropagation(); if (!uiEdit) endTut() }}>{T('건너뛰기')}</button>}
+                  <span style={{ marginLeft: 'auto' }}>{tutStep >= TUT_STEPS.length - 1 ? T('눌러서 시작') : T('눌러서 다음')} · {tutStep + 1}/{TUT_STEPS.length}</span>
+                </div>
               </div>
             </div>
-            {tutStep < TUT_STEPS.length - 1 && <button data-edit="tutskip" style={st.tutSkip} onClick={e => { e.stopPropagation(); if (!uiEdit) endTut() }}>{T('건너뛰기')}</button>}
           </div>
         )
       })()}
+      {(adMsg || uiEdit) && <div data-edit="admsg" style={st.adMsg}>{adMsg || T('광고는 앱 버전에서 열립니다.')}</div>}
       {crashed && <CrashScreen />}
       {kicked && (
         <div style={{ ...st.xtOverlay, zIndex: 300 }}>
@@ -4982,7 +4990,7 @@ export default function App() {
           <div style={st.offWin}>
             <button style={st.offClose} onClick={() => setOffOpen(false)}>✕</button>
             <div data-edit="offtitle" style={st.offTitle}>{T('자동 사냥 오프라인 보상')}</div>
-            <div data-edit="offinfo" style={st.offInfo}>{TF('{0}wave · {1} · {2}마리', offData.wave, (h => h > 0 ? TF('{0}시간 {1}분', h, Math.floor(offData.sec % 3600 / 60)) : offData.sec >= 60 ? TF('{0}분 {1}초', Math.floor(offData.sec / 60), Math.floor(offData.sec % 60)) : TF('{0}초', Math.floor(offData.sec)))(Math.floor(offData.sec / 3600)), fmt(offData.kills))}</div>
+            <div data-edit="offinfo" style={st.offInfo}>{TF('{0}웨이브 · {1} · {2}마리', offData.wave, (h => h > 0 ? TF('{0}시간 {1}분', h, Math.floor(offData.sec % 3600 / 60)) : offData.sec >= 60 ? TF('{0}분 {1}초', Math.floor(offData.sec / 60), Math.floor(offData.sec % 60)) : TF('{0}초', Math.floor(offData.sec)))(Math.floor(offData.sec / 3600)), fmt(offData.kills))}</div>
             {(() => {
               // 오프라인 보상 항목 — 나중에 항목이 늘면(동료 재화 등) 이 배열에만 추가하면 칸 수·크기가 알아서 바뀐다
               const offList = [['/ui/ic_meat.webp', offData.meat, offData.meatRate, '#ff9d6a'],
@@ -5009,7 +5017,7 @@ export default function App() {
               <button data-edit="offclaim" style={st.offBtnClaim} onClick={() => { if (uiEdit) return; if (offReward) { sfx('chest'); setMeat(m => m + offReward.meat); setHexp(x => x + offReward.exp); if (offReward.gem) setGem(g => g + offReward.gem); if (offReward.mats) setMats(m => { const n = [...m]; offReward.mats.forEach((v, k) => { n[k] = (n[k] || 0) + v }); return n }) } setOffReward(null); setOffOpen(false) }}>
                 <span style={st.offBtnClaimText}>{T('받기')}</span>
               </button>
-              <button data-edit="offbtn" style={st.offBtnAd} onClick={() => { if (!uiEdit) { /* TODO: 광고 시청 → 오프라인 보상 +50% */ } }}>
+              <button data-edit="offbtn" style={st.offBtnAd} onClick={adNotice}>   {/* TODO: 광고 시청 → 오프라인 보상 +50% */}
                 <span style={st.offBtnAdText}>{T('추가 보상')}<br />{T('(광고)')}</span>
               </button>
             </div>
@@ -5403,7 +5411,7 @@ export default function App() {
             const g = EDIT_GROUPS[editSel]; if (!g) return null
             const nudge = (k, d, lo, hi) => { setUiCfg(c => ({ ...c, [k]: Math.min(hi, Math.max(lo, Math.round((c[k] + d) * 2) / 2)) })); localStorage.setItem('paleoUiTs', String(Date.now())) }
             const nbtn = { width: 26, height: 26, flexShrink: 0, borderRadius: 6, border: '1px solid #5a4028', background: '#2c2013', color: GOLD, fontSize: 14, lineHeight: 1, padding: 0 }
-            const rng = k => k.startsWith('sf') ? (k.endsWith('fz') || k.endsWith('bw') ? 40 : k.endsWith('sz') ? 200 : k === 'sfdim' ? 100 : (k === 'sfpassh') ? 700 : 420) : k.startsWith('prob') ? (k.endsWith('fz') ? 40 : (k === 'probww' || k === 'probwh') ? 600 : 300) : (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
+            const rng = k => k.startsWith('admsg') ? 40 : k.startsWith('sf') ? (k.endsWith('fz') || k.endsWith('bw') ? 40 : k.endsWith('sz') ? 200 : k === 'sfdim' ? 100 : (k === 'sfpassh') ? 700 : 420) : k.startsWith('prob') ? (k.endsWith('fz') ? 40 : (k === 'probww' || k === 'probwh') ? 600 : 300) : (k.startsWith('xt') || k.startsWith('nk') || k.startsWith('tut')) ? (k.endsWith('fz') ? 60 : 420) : k.startsWith('alwin') ? 420 : k.startsWith('al') ? (k.endsWith('fz') ? 40 : 220) : k.startsWith('evo') ? (k === 'evonamefz' ? 40 : 120) : k.startsWith('wbexit') ? (k.endsWith('fz') ? 60 : 300) : (k.startsWith('shop') || k.startsWith('card')) ? (k.endsWith('fz') ? 60 : (k.endsWith('gap') ? 40 : 400)) : k.startsWith('fev') ? (k.endsWith('fz') ? 40 : k === 'fevonzoom' ? 300 : 300) : k.startsWith('ev') ? (k.endsWith('fz') ? 60 : (k === 'evww' || k === 'evwh' || k === 'evpww' || k === 'evpwh') ? 600 : 300) : k.startsWith('profhero') ? 300 : k.startsWith('prof') ? (k.endsWith('fz') ? 40 : 160) : k.startsWith('q') && k !== 'questsz' ? (k.endsWith('fz') ? 60 : (k === 'qww' || k === 'qwh') ? 600 : 300) : k.startsWith('adv') ? (k.endsWith('fz') ? 60 : k === 'advbw' || k === 'advbh' ? 200 : 600) : k === 'offw' ? 400 : k === 'fuseallw' ? 400 : k === 'offbtw' ? 260 : k === 'equipcols' ? 8 : k === 'equipimg' ? 100 : k === 'hph' ? 60 : k === 'btw' || k === 'bhpw' ? 320 : k === 'bth' || k === 'bhph' ? 70 : k === 'equipcell' ? 160 : (k.startsWith('sk') && k !== 'skicon' ? (k === 'skqbarw' ? 420 : k.endsWith('fz') ? 60 : k.endsWith('gap') ? 40 : (k.endsWith('w') || k.endsWith('h') || k.endsWith('sz')) ? 200 : 120) : k === 'exph' || k.includes('bw') || k.includes('gap') || k === 'sph' || k.startsWith('nav') || k.startsWith('tab') ? 40 : (k === 'rowmin' ? 80 : 120))
             const rmin = k => k === 'equipcols' ? 3 : 0
             return <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -5873,6 +5881,7 @@ Object.assign(EDIT_GROUPS, {
   sfpass: { label: '성장 패스 창', size: ['sfpassw', 'sfpassh', 'sfpassfz'], pos: 'sfpass' },
   sfpbtn: { label: '패스 받기 버튼', size: ['sfpbtnw', 'sfpbtnh', 'sfpbtnfz'], pos: 'sfpbtn' },
   sfpcl: { label: '성장 패스 창 닫기', size: ['sfpclw', 'sfpclh', 'sfpclfz'], pos: 'sfpcl' },
+  admsg: { label: '광고 안내 문구', size: ['admsgfz'], pos: 'admsg' },
   probbtn: { label: '확률 정보 버튼', size: ['probbw', 'probbh', 'probbfz'], pos: 'probbtn' },
   probwin: { label: '확률 정보 창', size: ['probww', 'probwh', 'probfz'], pos: 'probwin' },
   probtitle: { label: '확률 창 제목', size: ['probtfz'], pos: 'probtitle' },
@@ -5979,6 +5988,7 @@ Object.assign(UI_LABELS, {
   shopadt: '글씨 크기', shopic0w: '아이콘 가로',
   shopadw: '버튼 너비', shopadh: '버튼 높이', shopadfz: '글씨 크기',
   sfdim: '어둡게(%)', sftabw: '탭 너비', sftabh: '탭 높이', sftabfz: '글씨 크기', sfcardw: '카드 너비', sfcardh: '카드 높이', sfcardbw: '틀 두께', sfcimgsz: '그림 크기', sfctitfz: '글씨 크기', sfcdescfz: '글씨 크기', sfpricew: '버튼 너비', sfpriceh: '버튼 높이', sfpricefz: '글씨 크기', sfgemw: '카드 너비', sfgemh: '카드 높이', sfgembw: '틀 두께', sfgimgsz: '그림 크기', sfgamtfz: '글씨 크기', sfgbadgefz: '글씨 크기', sfgpricew: '버튼 너비', sfgpriceh: '버튼 높이', sfgpricefz: '글씨 크기', sfbuyw: '창 너비', sfbuyfz: '글씨 크기', sfbuytfz: '글씨 크기', sfbuybtnw: '버튼 너비', sfbuybtnh: '버튼 높이', sfbuybtnfz: '글씨 크기', sfbuyclw: '버튼 너비', sfbuyclh: '버튼 높이', sfbuyclfz: '글씨 크기', sfpassw: '창 너비', sfpassh: '창 높이', sfpassfz: '글씨 크기', sfpbtnw: '버튼 너비', sfpbtnh: '버튼 높이', sfpbtnfz: '글씨 크기', sfpclw: '버튼 너비', sfpclh: '버튼 높이', sfpclfz: '글씨 크기',
+  admsgfz: '글자 크기',
   probbw: '버튼 너비', probbh: '버튼 높이', probbfz: '글씨 크기', probww: '창 너비', probwh: '창 높이', probfz: '표 글자', probtfz: '글자 크기',
   problvw: '칸 너비', problvh: '칸 높이', problvfz: '글씨 크기', probclw: '버튼 너비', probclh: '버튼 높이', probclfz: '글씨 크기',
   cardww: '창 너비', cardwh: '창 높이', cardgap: '카드 간격', cardtfz: '글자 크기',
@@ -6016,7 +6026,7 @@ ${['tutwin', 'tutface', 'tutskip'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${
 --pd-nav-x:${c.navX}px;--pd-nav-y:${c.navY}px;--pd-cost-x:${c.costX}px;--pd-cost-y:${c.costY}px;
 --pd-pill-x:${c.pillX}px;--pd-pill-y:${c.pillY}px;--pd-icon-x:${c.iconX}px;--pd-icon-y:${c.iconY}px;
 ${[0, 1, 2, 3, 4, 5].map(i => `--pd-evoimg${i}:${c['evoimg' + i]}px;--pd-evoimg${i}-x:${c['evoimg' + i + 'X']}px;--pd-evoimg${i}-y:${c['evoimg' + i + 'Y']}px;`).join('')}--pd-slotfz:${c.slotfz}px;
---pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-sfdim:${c.sfdim};--pd-sftabw:${c.sftabw}px;--pd-sftabh:${c.sftabh}px;--pd-sftabfz:${c.sftabfz}px;--pd-sfcardw:${c.sfcardw}px;--pd-sfcardh:${c.sfcardh}px;--pd-sfcardbw:${c.sfcardbw}px;--pd-sfcimgsz:${c.sfcimgsz}px;--pd-sfctitfz:${c.sfctitfz}px;--pd-sfcdescfz:${c.sfcdescfz}px;--pd-sfpricew:${c.sfpricew}px;--pd-sfpriceh:${c.sfpriceh}px;--pd-sfpricefz:${c.sfpricefz}px;--pd-sfgemw:${c.sfgemw}px;--pd-sfgemh:${c.sfgemh}px;--pd-sfgembw:${c.sfgembw}px;--pd-sfgimgsz:${c.sfgimgsz}px;--pd-sfgamtfz:${c.sfgamtfz}px;--pd-sfgbadgefz:${c.sfgbadgefz}px;--pd-sfgpricew:${c.sfgpricew}px;--pd-sfgpriceh:${c.sfgpriceh}px;--pd-sfgpricefz:${c.sfgpricefz}px;--pd-sfbuyw:${c.sfbuyw}px;--pd-sfbuyfz:${c.sfbuyfz}px;--pd-sfbuytfz:${c.sfbuytfz}px;--pd-sfbuybtnw:${c.sfbuybtnw}px;--pd-sfbuybtnh:${c.sfbuybtnh}px;--pd-sfbuybtnfz:${c.sfbuybtnfz}px;--pd-sfbuyclw:${c.sfbuyclw}px;--pd-sfbuyclh:${c.sfbuyclh}px;--pd-sfbuyclfz:${c.sfbuyclfz}px;--pd-sfpassw:${c.sfpassw}px;--pd-sfpassh:${c.sfpassh}px;--pd-sfpassfz:${c.sfpassfz}px;--pd-sfpbtnw:${c.sfpbtnw}px;--pd-sfpbtnh:${c.sfpbtnh}px;--pd-sfpbtnfz:${c.sfpbtnfz}px;--pd-sfpclw:${c.sfpclw}px;--pd-sfpclh:${c.sfpclh}px;--pd-sfpclfz:${c.sfpclfz}px;--pd-probbw:${c.probbw}px;--pd-probbh:${c.probbh}px;--pd-probbfz:${c.probbfz}px;--pd-probww:${c.probww}px;--pd-probwh:${c.probwh}px;--pd-probfz:${c.probfz}px;--pd-probtfz:${c.probtfz}px;--pd-problvw:${c.problvw}px;--pd-problvh:${c.problvh}px;--pd-problvfz:${c.problvfz}px;--pd-probclw:${c.probclw}px;--pd-probclh:${c.probclh}px;--pd-probclfz:${c.probclfz}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
+--pd-skqbarw:${c.skqbarw}px;--pd-skqslotsz:${c.skqslotsz}px;--pd-skqsetw:${c.skqsetw}px;--pd-skqseth:${c.skqseth}px;--pd-skqsetfz:${c.skqsetfz}px;--pd-skhtfz:${c.skhtfz}px;--pd-skfusew:${c.skfusew}px;--pd-skfuseh:${c.skfuseh}px;--pd-skfusefz:${c.skfusefz}px;--pd-sklearnw:${c.sklearnw}px;--pd-sklearnh:${c.sklearnh}px;--pd-sklearnfz:${c.sklearnfz}px;--pd-skmasth:${c.skmasth}px;--pd-skmastfz:${c.skmastfz}px;--pd-skcellsz:${c.skcellsz}px;--pd-skcellgap:${c.skcellgap}px;--pd-skcellrgap:${c.skcellrgap}px;--pd-skimgsz:${c.skimgsz}px;--pd-sknamefz:${c.sknamefz}px;--pd-skplusfz:${c.skplusfz}px;--pd-skdiconsz:${c.skdiconsz}px;--pd-skdimgsz:${c.skdimgsz}px;--pd-avafacesz:${c.avafacesz}px;--pd-profherow:${c.profherow}px;--pd-profheroh:${c.profheroh}px;--pd-profherozoom:${c.profherozoom};--pd-profstatfz:${c.profstatfz}px;--pd-profcurfz:${c.profcurfz}px;--pd-profcuric:${c.profcuric}px;--pd-profgearsz:${c.profgearsz}px;--pd-profsecfz:${c.profsecfz}px;--pd-skdtitlefz:${c.skdtitlefz}px;--pd-skddescfz:${c.skddescfz}px;--pd-skdefffz:${c.skdefffz}px;--pd-skdstatfz:${c.skdstatfz}px;--pd-skdautofz:${c.skdautofz}px;--pd-skdbtnh:${c.skdbtnh}px;--pd-skdbtnfz:${c.skdbtnfz}px;--pd-qww:${c.qww}px;--pd-qwh:${c.qwh}px;--pd-qtitlefz:${c.qtitlefz}px;--pd-qclsz:${c.qclsz}px;--pd-qtabw:${c.qtabw}px;--pd-qtabh:${c.qtabh}px;--pd-qtabfz:${c.qtabfz}px;--pd-qrowh:${c.qrowh}px;--pd-qiconsz:${c.qiconsz}px;--pd-qnamefz:${c.qnamefz}px;--pd-qbarw:${c.qbarw}px;--pd-qbarh:${c.qbarh}px;--pd-qbarfz:${c.qbarfz}px;--pd-qreww:${c.qreww}px;--pd-qrewh:${c.qrewh}px;--pd-qrewisz:${c.qrewisz}px;--pd-qrewvfz:${c.qrewvfz}px;--pd-qlvfz:${c.qlvfz}px;--pd-warnfz:${c.warnfz}px;--pd-evpww:${c.evpww}px;--pd-evpwh:${c.evpwh}px;--pd-evptitlefz:${c.evptitlefz}px;--pd-evpimgw:${c.evpimgw}px;--pd-evpimgh:${c.evpimgh}px;--pd-evpbnfz:${c.evpbnfz}px;--pd-evprewfz:${c.evprewfz}px;--pd-evprewic:${c.evprewic}px;--pd-evpsw:${c.evpsw}px;--pd-evpsh:${c.evpsh}px;--pd-evpsfz:${c.evpsfz}px;--pd-evpbarw:${c.evpbarw}px;--pd-evpbarh:${c.evpbarh}px;--pd-evpew:${c.evpew}px;--pd-evpeh:${c.evpeh}px;--pd-evpefz:${c.evpefz}px;--pd-evpcw:${c.evpcw}px;--pd-evpch:${c.evpch}px;--pd-evpcfz:${c.evpcfz}px;--pd-shoptabw:${c.shoptabw}px;--pd-shoptabh:${c.shoptabh}px;--pd-shoptabfz:${c.shoptabfz}px;--pd-cardww:${c.cardww}px;--pd-cardwh:${c.cardwh}px;--pd-cardgap:${c.cardgap}px;--pd-cardtfz:${c.cardtfz}px;--pd-cardcw:${c.cardcw}px;--pd-cardch:${c.cardch}px;--pd-cardnfz:${c.cardnfz}px;--pd-cardcfz:${c.cardcfz}px;--pd-cardclw:${c.cardclw}px;--pd-cardclh:${c.cardclh}px;--pd-cardclfz:${c.cardclfz}px;--pd-shopadw:${c.shopadw}px;--pd-sfdim:${c.sfdim};--pd-sftabw:${c.sftabw}px;--pd-sftabh:${c.sftabh}px;--pd-sftabfz:${c.sftabfz}px;--pd-sfcardw:${c.sfcardw}px;--pd-sfcardh:${c.sfcardh}px;--pd-sfcardbw:${c.sfcardbw}px;--pd-sfcimgsz:${c.sfcimgsz}px;--pd-sfctitfz:${c.sfctitfz}px;--pd-sfcdescfz:${c.sfcdescfz}px;--pd-sfpricew:${c.sfpricew}px;--pd-sfpriceh:${c.sfpriceh}px;--pd-sfpricefz:${c.sfpricefz}px;--pd-sfgemw:${c.sfgemw}px;--pd-sfgemh:${c.sfgemh}px;--pd-sfgembw:${c.sfgembw}px;--pd-sfgimgsz:${c.sfgimgsz}px;--pd-sfgamtfz:${c.sfgamtfz}px;--pd-sfgbadgefz:${c.sfgbadgefz}px;--pd-sfgpricew:${c.sfgpricew}px;--pd-sfgpriceh:${c.sfgpriceh}px;--pd-sfgpricefz:${c.sfgpricefz}px;--pd-sfbuyw:${c.sfbuyw}px;--pd-sfbuyfz:${c.sfbuyfz}px;--pd-sfbuytfz:${c.sfbuytfz}px;--pd-sfbuybtnw:${c.sfbuybtnw}px;--pd-sfbuybtnh:${c.sfbuybtnh}px;--pd-sfbuybtnfz:${c.sfbuybtnfz}px;--pd-sfbuyclw:${c.sfbuyclw}px;--pd-sfbuyclh:${c.sfbuyclh}px;--pd-sfbuyclfz:${c.sfbuyclfz}px;--pd-sfpassw:${c.sfpassw}px;--pd-sfpassh:${c.sfpassh}px;--pd-sfpassfz:${c.sfpassfz}px;--pd-sfpbtnw:${c.sfpbtnw}px;--pd-sfpbtnh:${c.sfpbtnh}px;--pd-sfpbtnfz:${c.sfpbtnfz}px;--pd-sfpclw:${c.sfpclw}px;--pd-sfpclh:${c.sfpclh}px;--pd-sfpclfz:${c.sfpclfz}px;--pd-admsgfz:${c.admsgfz}px;--pd-probbw:${c.probbw}px;--pd-probbh:${c.probbh}px;--pd-probbfz:${c.probbfz}px;--pd-probww:${c.probww}px;--pd-probwh:${c.probwh}px;--pd-probfz:${c.probfz}px;--pd-probtfz:${c.probtfz}px;--pd-problvw:${c.problvw}px;--pd-problvh:${c.problvh}px;--pd-problvfz:${c.problvfz}px;--pd-probclw:${c.probclw}px;--pd-probclh:${c.probclh}px;--pd-probclfz:${c.probclfz}px;--pd-shopadh:${c.shopadh}px;--pd-shopadfz:${c.shopadfz}px;--pd-glvfz:${c.glvfz}px;--pd-glvbarw:${c.glvbarw}px;--pd-glvbarh:${c.glvbarh}px;--pd-glvbtfz:${c.glvbtfz}px;--pd-advexitw:${c.advexitw}px;--pd-advexith:${c.advexith}px;--pd-advexitfz:${c.advexitfz}px;--pd-wbexitw:${c.wbexitw}px;--pd-wbexith:${c.wbexith}px;--pd-wbexitfz:${c.wbexitfz}px;--pd-evexitw:${c.evexitw}px;--pd-evexith:${c.evexith}px;--pd-evexitfz:${c.evexitfz}px;--pd-fevbtnw:${c.fevbtnw}px;--pd-fevbtnh:${c.fevbtnh}px;--pd-fevonzoom:${c.fevonzoom};--pd-fevbtntfz:${c.fevbtntfz}px;--pd-evbtnw:${c.evbtnw}px;--pd-evbtnh:${c.evbtnh}px;--pd-evbtntfz:${c.evbtntfz}px;--pd-evww:${c.evww}px;--pd-evwh:${c.evwh}px;--pd-evtitlefz:${c.evtitlefz}px;--pd-evclsz:${c.evclsz}px;--pd-evtabw:${c.evtabw}px;--pd-evtabh:${c.evtabh}px;--pd-evtabfz:${c.evtabfz}px;--pd-evprevh:${c.evprevh}px;--pd-evnamefz:${c.evnamefz}px;--pd-evrowh:${c.evrowh}px;--pd-evnosz:${c.evnosz}px;--pd-evbnamefz:${c.evbnamefz}px;--pd-evgow:${c.evgow}px;--pd-evgoh:${c.evgoh}px;--pd-evgofz:${c.evgofz}px;--pd-evprevzoom:${c.evprevzoom};--pd-evnoimgsz:${c.evnoimgsz}px;
 ${DINO_KEYS.map(k => `--pd-advico${k}w:${c['advico' + k + 'w']}px;--pd-advico${k}h:${c['advico' + k + 'h']}px;--pd-advico${k}-x:${c['advico' + k + 'X']}px;--pd-advico${k}-y:${c['advico' + k + 'Y']}px;`).join('')}
 --pd-catfz:${c.catfz}px;--pd-spbarfz:${c.spbarfz}px;--pd-equipimg:${c.equipimg}%;--pd-equiptier:${c.equiptier}px;
 --pd-panel-x:${c.panelX}px;--pd-panel-y:${c.panelY}px;--pd-row-x:${c.rowX}px;--pd-row-y:${c.rowY}px;
@@ -6043,7 +6053,7 @@ ${['eqtier', 'eqimg', 'shoprow', 'shopic', 'shopt', 'shopsub', 'shopb', 'shopbt'
 --pd-hp-x:${c.hpX}px;--pd-hp-y:${c.hpY}px;--pd-boss-x:${c.bossX}px;--pd-boss-y:${c.bossY}px;--pd-clear-x:${c.clearX}px;--pd-clear-y:${c.clearY}px;--pd-wave-x:${c.waveX}px;--pd-wave-y:${c.waveY}px;--pd-wtitle-x:${c.wtitleX}px;--pd-wtitle-y:${c.wtitleY}px;--pd-dia-x:${c.diaX}px;--pd-dia-y:${c.diaY}px;--pd-btext-x:${c.btextX}px;--pd-btext-y:${c.btextY}px;
 --pd-trsz:${c.trsz}px;--pd-offw:${c.offw}px;--pd-offtfz:${c.offtfz}px;--pd-offnfz:${c.offnfz}px;--pd-offcw:${c.offcw}px;--pd-offch:${c.offch}px;--pd-offcgap:${c.offcgap}px;--pd-offcic:${c.offcic}px;--pd-offcvfz:${c.offcvfz}px;--pd-offcrfz:${c.offcrfz}px;--pd-offbtw:${c.offbtw}px;--pd-offbth:${c.offbth}px;--pd-offbfz:${c.offbfz}px;--pd-offclw:${c.offclw}px;--pd-offclh:${c.offclh}px;--pd-offcfz:${c.offcfz}px;--pd-fuseallw:${c.fuseallw}px;--pd-fuseallh:${c.fuseallh}px;--pd-fuseallfz:${c.fuseallfz}px;
 --pd-skicon:${c.skicon}%;--pd-slicon:${c.slicon}%;--pd-advbw:${c.advbw}px;--pd-advbh:${c.advbh}px;--pd-advbfz:${c.advbfz}px;--pd-advww:${c.advww}px;--pd-advwh:${c.advwh}px;--pd-adviw:${c.adviw}px;--pd-advih:${c.advih}px;--pd-advibw:${c.advibw}px;--pd-advibh:${c.advibh}px;--pd-advmbw:${c.advmbw}px;--pd-advmbh:${c.advmbh}px;--pd-advrbw:${c.advrbw}px;--pd-advrbh:${c.advrbh}px;--pd-advwbw:${c.advwbw}px;--pd-advwbh:${c.advwbh}px;--pd-advsw:${c.advsw}px;--pd-advsh:${c.advsh}px;--pd-advsfz:${c.advsfz}px;--pd-advbarw:${c.advbarw}px;--pd-advbarh:${c.advbarh}px;--pd-advmonkfz:${c.advmonkfz}px;--pd-advmonvfz:${c.advmonvfz}px;--pd-advregkfz:${c.advregkfz}px;--pd-advregvfz:${c.advregvfz}px;--pd-advrewkfz:${c.advrewkfz}px;--pd-advrewvfz:${c.advrewvfz}px;--pd-advrewic:${c.advrewic}px;--pd-advmfz:${c.advmfz}px;--pd-advrfz:${c.advrfz}px;--pd-advwfz:${c.advwfz}px;--pd-advew:${c.advew}px;--pd-adveh:${c.adveh}px;--pd-advefz:${c.advefz}px;--pd-advcw:${c.advcw}px;--pd-advch:${c.advch}px;--pd-advcfz:${c.advcfz}px;--pd-questsz:${c.questsz}px;--pd-matchipic:${c.matchipic}px;--pd-matchipfz:${c.matchipfz}px;--pd-allychipic:${c.allychipic}px;--pd-allychipfz:${c.allychipfz}px;--pd-dtabh:${c.dtabh}px;--pd-dtabfz:${c.dtabfz}px;--pd-dgradefz:${c.dgradefz}px;--pd-dtitlefz:${c.dtitlefz}px;--pd-darrowfz:${c.darrowfz}px;--pd-diconsz:${c.diconsz}px;--pd-dtierfz:${c.dtierfz}px;--pd-dstatfz:${c.dstatfz}px;--pd-denhh:${c.denhh}px;--pd-denhfz:${c.denhfz}px;--pd-denhic:${c.denhic}px;--pd-dequiph:${c.dequiph}px;--pd-dequipfz:${c.dequipfz}px;--pd-dfuseh:${c.dfuseh}px;--pd-dfusefz:${c.dfusefz}px;--pd-dstepsz:${c.dstepsz}px;--pd-dstepfz:${c.dstepfz}px;
-${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'sfbg', 'sftab', 'sfcard', 'sfcimg', 'sfctit', 'sfcdesc', 'sfprice', 'sfgem', 'sfgimg', 'sfgamt', 'sfgbadge', 'sfgprice', 'sfbuy', 'sfbuyt', 'sfbuybtn', 'sfbuycl', 'sfpass', 'sfpbtn', 'sfpcl', 'probbtn', 'probwin', 'probtitle', 'problv', 'probclose', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
+${['tr', 'offt', 'offn', 'offgrid', 'offcic', 'offcv', 'offcr', 'offbt', 'offcl', 'fuseall', 'skicon', 'slicon', 'advbtn0', 'advbtn1', 'advbtn2', 'advbtn3', 'advbtn4', 'advbtn5', 'advbtn6', 'advbtn7', 'advtxt0', 'advtxt1', 'advtxt2', 'advtxt3', 'advtxt4', 'advtxt5', 'advtxt6', 'advtxt7', 'advwin', 'advicon', 'adviconb', 'advmonb', 'advregb', 'advrewb', 'advsign', 'advsignt', 'advbar', 'advmonk', 'advmonv', 'advregk', 'advregv', 'advrewk', 'advrewd', 'advrewm', 'adventer', 'advclose', 'quest', 'shopic0', 'shopic1', 'shopic2', 'matchip', 'allymat', 'dtab', 'dtitle', 'darrow', 'dicon', 'dstat', 'denh', 'dequip', 'dfusebtn', 'dstep', 'qwin', 'qtitle', 'qclose', 'qtab', 'qrow', 'qicon', 'qname', 'qbar', 'qbart', 'qrew', 'qrewi', 'qrewv', 'qlv', 'skhtitle', 'skfuse', 'sklearn', 'skqbar', 'skqset', 'skcell', 'skimg', 'skname', 'skbar', 'skdicon', 'skdimg', 'avaface', 'profheroimg', 'evbtn', 'evbtnt', 'evexit', 'advexit', 'wbexit', 'rank', 'sklock', 'navlock', 'skqlock', 'advlock', 'evocell', 'evoname', 'alwin', 'alname', 'alimg', 'alstat', 'albtn', 'alclose', 'shoptab', 'shoptabt', 'shopad', 'shopadt', 'sfbg', 'sftab', 'sfcard', 'sfcimg', 'sfctit', 'sfcdesc', 'sfprice', 'sfgem', 'sfgimg', 'sfgamt', 'sfgbadge', 'sfgprice', 'sfbuy', 'sfbuyt', 'sfbuybtn', 'sfbuycl', 'sfpass', 'sfpbtn', 'sfpcl', 'admsg', 'probbtn', 'probwin', 'probtitle', 'problv', 'probclose', 'shopgift', 'cardwin', 'cardtitle', 'cardcell', 'cardname', 'cardcnt', 'cardclose', 'glv', 'glvbar', 'glvbart', 'warn', 'evpwin', 'evptitle', 'evpimg', 'evpbn', 'evprew', 'evpsign', 'evpsignt', 'evpbar', 'evpenter', 'evpclose', 'fevbtn', 'fevon', 'fevbtnt', 'evwin', 'evtitle', 'evclose', 'evtab', 'evprev', 'evprevimg', 'evname', 'evrow', 'evno', 'evbname', 'evgo', 'evnoimg', 'skdtitle', 'skddesc', 'skdeffect', 'skdstat', 'skdauto', 'skdenh', 'skdequip', 'profhero'].map(k => `--pd-${k}-x:${c[k + 'X']}px;--pd-${k}-y:${c[k + 'Y']}px;`).join('')}
 }`
 const st = {
   outer: { position: 'fixed', inset: 0, background: '#000', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', overflow: 'hidden' },
@@ -6426,19 +6436,20 @@ const st = {
     transform: 'translate(-50%, -50%) translate(var(--pd-sklock-x), var(--pd-sklock-y))',
     objectFit: 'contain', imageRendering: 'pixelated', pointerEvents: 'none',
   },
-  advLockIc: {
-    position: 'absolute', left: '50%', top: '50%',
+  advLockIc: {                                              // 이름판 왼쪽 바깥에 붙임 — 가운데 두면 대륙 이름을 가렸음(2026-11-27)
+    position: 'absolute', left: 0, top: '50%',
     width: 'var(--pd-advlock)', height: 'var(--pd-advlock)',
-    transform: 'translate(-50%, -50%) translate(var(--pd-advlock-x), var(--pd-advlock-y))',
+    transform: 'translate(-82%, -50%) translate(var(--pd-advlock-x), var(--pd-advlock-y))',
     objectFit: 'contain', imageRendering: 'pixelated', pointerEvents: 'none', zIndex: 4,
   },
+  advLockIcEn: { left: 'calc(var(--pd-advbw) * -230 / 957)' },   // 영어판은 이름판이 9칸 자르기라 왼쪽 테두리만큼 기준점이 밀려 있음
   navLockIc: {
     position: 'absolute', left: '50%', top: '38%',
     width: 'var(--pd-navlock)', height: 'var(--pd-navlock)',
     transform: 'translate(-50%, -50%) translate(var(--pd-navlock-x), var(--pd-navlock-y))',
     objectFit: 'contain', imageRendering: 'pixelated', pointerEvents: 'none',
   },
-  skCellName: { width: '100%', fontSize: 'var(--pd-sknamefz)', fontWeight: 700, color: '#e6d8bc', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'visible', transform: 'translate(var(--pd-skname-x), var(--pd-skname-y))' },
+  skCellName: { width: '100%', fontSize: 'var(--pd-sknamefz)', fontWeight: 700, color: '#e6d8bc', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.1, wordBreak: 'keep-all', overflow: 'visible', transform: 'translate(var(--pd-skname-x), var(--pd-skname-y))' },
   // 스킬 상세창
   skdBox: { position: 'relative', width: 'min(92vw, 440px)', padding: '18px 16px 16px', borderRadius: 14, background: 'linear-gradient(180deg,#5a4126,#3a2915)', border: '3px solid #7a5a30', boxShadow: '0 10px 40px rgba(0,0,0,0.6)', boxSizing: 'border-box' },
   skdHead: { display: 'flex', alignItems: 'flex-start', gap: 12 },
@@ -6478,7 +6489,7 @@ const st = {
   },
   evBtnImg: { width: '100%', height: '100%', objectFit: 'contain', imageRendering: 'pixelated', display: 'block' },
   evBtnText: {                                              // 팻말 빈 판 위 글씨 (판 중앙 = 세로 79%)
-    position: 'absolute', left: '49.3%', top: '79.1%', width: '78%',
+    position: 'absolute', left: '49.3%', top: '79.1%', width: 'max-content',
     transform: 'translate(-50%, -50%) translate(var(--pd-evbtnt-x), var(--pd-evbtnt-y))',
     fontSize: 'var(--pd-evbtntfz)', fontWeight: 800, color: '#f0dfae',
     textShadow: '0 1px 2px #000, 0 0 3px #000', whiteSpace: 'nowrap',
@@ -6552,11 +6563,11 @@ const st = {
   tutBody: { flex: 1, minWidth: 0 },
   tutTitle: { fontSize: 'var(--pd-tuttfz)', fontWeight: 800, color: GOLD, textShadow: '0 1px 2px #000', marginBottom: 4 },
   tutDesc: { fontSize: 'var(--pd-tutfz)', color: '#e8d5b0', lineHeight: 1.45, wordBreak: 'keep-all' },
-  tutFoot: { marginTop: 8, fontSize: 11, color: '#a8957a', textAlign: 'right' },
+  tutFoot: { marginTop: 8, fontSize: 11, color: '#a8957a', display: 'flex', alignItems: 'center', gap: 8 },
   tutSkip: {
-    position: 'absolute', top: 10, right: 10, padding: '6px 12px', borderRadius: 16,
+    padding: '4px 10px', borderRadius: 14, flexShrink: 0, cursor: 'pointer',   // 설명 상자 아래 줄 왼쪽(전엔 화면 오른쪽 위에서 다이아·메뉴를 가렸음)
     border: '1px solid #5a4028', background: 'rgba(20,13,7,0.85)', color: '#cbb89a', fontSize: 'var(--pd-tutskipfz)', fontWeight: 700,
-    transform: 'translate(var(--pd-tutskip-x), var(--pd-tutskip-y))', zIndex: 2,
+    transform: 'translate(var(--pd-tutskip-x), var(--pd-tutskip-y))',
   },
   xtOverlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 95, display: 'flex', alignItems: 'center', justifyContent: 'center' },
   xtWin: {
@@ -6742,6 +6753,11 @@ const st = {
   },
   sfPBtnGot: { background: '#3a2c18', color: '#8d7a5e', cursor: 'default' },
   sfPBtnOff: { background: '#2a2016', color: '#7d6a4e', cursor: 'default' },
+  adMsg: {                                                  // 광고 버튼 안내(잠깐 떴다 사라짐)
+    position: 'absolute', left: '50%', top: '46%', transform: 'translate(-50%, -50%) translate(var(--pd-admsg-x), var(--pd-admsg-y))',
+    padding: '8px 14px', borderRadius: 10, background: 'rgba(20,13,7,0.92)', border: `1px solid ${GOLD_D}`, color: '#f3dfb4',
+    fontSize: 'var(--pd-admsgfz)', fontWeight: 700, whiteSpace: 'nowrap', zIndex: 130, pointerEvents: 'none',
+  },
   probRow: { display: 'flex', justifyContent: 'flex-end', marginBottom: 4, flexShrink: 0 },
   probBtn: {                                                // 확률 정보 버튼(상점 탭 줄 아래 오른쪽)
     width: 'var(--pd-probbw)', height: 'var(--pd-probbh)', fontSize: 'var(--pd-probbfz)',
@@ -7102,7 +7118,10 @@ const st = {
   // ── 장비 상세창 ──
   dOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 'calc(70px + env(safe-area-inset-bottom))', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 14 },
   dBox: { position: 'relative', width: '100%', maxWidth: 360, maxHeight: '100%', overflowY: 'auto', background: 'linear-gradient(180deg,#3a2a1a,#2a1d10)', border: '2px solid #6b4a2a', borderRadius: 14, padding: 12, boxShadow: '0 8px 30px rgba(0,0,0,0.6)' },
-  dTabs: { display: 'flex', gap: 6, marginBottom: 10 },
+  dTabs: { display: 'flex', gap: 6, marginBottom: 10, marginRight: 32 },   // 오른쪽은 ✕ 자리
+  dStack: { display: 'grid' },                                             // 강화·융합 두 화면을 같은 칸에 겹쳐 둠 → 창 높이 = 둘 중 큰 쪽(탭 바꿔도 안 튐)
+  dLayer: { gridArea: '1 / 1' },
+  dHide: { visibility: 'hidden', pointerEvents: 'none' },
   dTab: { flex: 1, height: 'var(--pd-dtabh)', border: 'none', borderRadius: 8, background: '#4a3826', color: '#c9b596', fontSize: 'var(--pd-dtabfz)', fontWeight: 700, cursor: 'pointer', transform: 'translate(var(--pd-dtab-x), var(--pd-dtab-y))' },
   dTabOn: { background: 'linear-gradient(180deg,#f0a740,#d07f1e)', color: '#3a1e02' },
   dBody: { display: 'flex', flexDirection: 'column', alignItems: 'center' },
@@ -7179,6 +7198,7 @@ Object.assign(UI_DEFAULT, {
   sfpassw: 380, sfpassh: 600, sfpassfz: 12, sfpassX: 0, sfpassY: 0,
   sfpbtnw: 48, sfpbtnh: 22, sfpbtnfz: 11, sfpbtnX: 0, sfpbtnY: 0,
   sfpclw: 80, sfpclh: 28, sfpclfz: 13, sfpclX: 0, sfpclY: 0,
+  admsgfz: 14, admsgX: 0, admsgY: 0,                  // 광고 버튼 안내(2026-11-27)
   probbw: 64, probbh: 20, probbfz: 11, probbtnX: 0, probbtnY: 0,                  // 확률 정보 버튼(2026-11-23)
   probww: 380, probwh: 600, probfz: 10, probwinX: 0, probwinY: 0, probtfz: 16, probtitleX: 0, probtitleY: 0,   // 확률 정보 창
   problvw: 40, problvh: 22, problvfz: 11, problvX: 0, problvY: 0, probclw: 80, probclh: 28, probclfz: 13, probcloseX: 0, probcloseY: 0,
